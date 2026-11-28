@@ -1,0 +1,144 @@
+--!strict
+-- The save shape, its schema version and migrations.
+-- RULE: every table key in the save must be a string (DataStore JSON). Plot slots are "1".."10".
+
+local DataTemplate = {}
+
+DataTemplate.SCHEMA_VERSION = 1
+
+-- A unique card: only exists once a card is placed on the plot, levelled or graded.
+-- c = character id, t = tier id, m = mutation id ("" = none), g = grade id ("" = none),
+-- l = level (1..100), at = os.time() it became unique.
+export type Card = { c: string, t: string, m: string, g: string, l: number, at: number }
+
+export type Boost = { amount: number, expires: number } -- expires = os.time()
+
+export type Save = {
+	schemaVersion: number,
+	money: number,
+	rebirths: number,
+	unlockedTiers: { [string]: boolean },
+	selectedTier: string,
+	autoRoll: boolean,
+	-- identical fresh pulls: stacks["charId|tier|mutation"] = count
+	stacks: { [string]: number },
+	cards: { [string]: Card }, -- by uid (string)
+	nextCardUid: number,
+	plot: { [string]: string }, -- slot ("1".."10") -> card uid
+	gradeRerolls: number,
+	gradeLuckLevel: number,
+	skills: { [string]: number }, -- skill id -> level
+	relics: { [string]: number }, -- relic id -> count (later)
+	potions: { [string]: number }, -- potion id -> count (later)
+	boosts: { [string]: Boost }, -- "luck", "money", ... timed boosts
+	settings: {
+		autoDeleteBelowRank: number, -- 0 = keep everything; pulls with per-tier rank below this are discarded
+		music: boolean,
+	},
+	stats: {
+		totalRolls: number,
+		bestPull: { key: string, order: number }, -- stack key + global rarity order of the best card
+		firstJoin: number,
+		playSeconds: number,
+	},
+	receipts: { [string]: number }, -- PurchaseId -> os.time() granted
+	lastOnline: number,
+}
+
+local function template(): Save
+	return {
+		schemaVersion = DataTemplate.SCHEMA_VERSION,
+		money = 0,
+		rebirths = 0,
+		unlockedTiers = { Coal = true },
+		selectedTier = "Coal",
+		autoRoll = false,
+		stacks = {},
+		cards = {},
+		nextCardUid = 1,
+		plot = {},
+		gradeRerolls = 0,
+		gradeLuckLevel = 0,
+		skills = {},
+		relics = {},
+		potions = {},
+		boosts = {},
+		settings = {
+			autoDeleteBelowRank = 0,
+			music = true,
+		},
+		stats = {
+			totalRolls = 0,
+			bestPull = { key = "", order = 0 },
+			firstJoin = 0,
+			playSeconds = 0,
+		},
+		receipts = {},
+		lastOnline = 0,
+	}
+end
+
+-- Migrations[n] upgrades a save from schema n to n + 1, in place.
+-- Example for when v2 lands:
+--   DataTemplate.Migrations[1] = function(save) save.newField = 0 end
+DataTemplate.Migrations = {} :: { [number]: (save: { [string]: any }) -> () }
+
+-- Fresh save for a new player.
+function DataTemplate.new(): Save
+	local save = template()
+	save.stats.firstJoin = os.time()
+	return save
+end
+
+-- Fill keys missing from `target` with copies from `defaults` (recursively for tables that
+-- exist in both). Map-like tables in the template are empty, so their saved entries are kept untouched.
+local function reconcile(target: { [any]: any }, defaults: { [any]: any })
+	for key, value in defaults do
+		local current = target[key]
+		if current == nil then
+			target[key] = if type(value) == "table" then table.clone(value) else value
+		elseif type(value) == "table" and type(current) == "table" then
+			reconcile(current, value)
+		end
+	end
+end
+
+-- Turn raw DataStore data into a current-version save.
+-- Returns nil + reason if the save is from a NEWER schema than this server knows (rolling update):
+-- the caller must refuse to load so an old server cannot overwrite new data.
+function DataTemplate.prepare(raw: any): (Save?, string?)
+	if raw == nil then
+		return DataTemplate.new(), nil
+	end
+	if type(raw) ~= "table" then
+		return nil, "corrupt save (not a table)"
+	end
+	local version = tonumber(raw.schemaVersion) or 1
+	if version > DataTemplate.SCHEMA_VERSION then
+		return nil, string.format("save schema %d is newer than server schema %d", version, DataTemplate.SCHEMA_VERSION)
+	end
+	while version < DataTemplate.SCHEMA_VERSION do
+		local migrate = DataTemplate.Migrations[version]
+		if not migrate then
+			return nil, string.format("missing migration from schema %d", version)
+		end
+		migrate(raw)
+		version += 1
+	end
+	raw.schemaVersion = DataTemplate.SCHEMA_VERSION
+	reconcile(raw, template())
+	return raw :: Save, nil
+end
+
+-- Stack key helpers ("charId|tier|mutation"; mutation "" = none)
+function DataTemplate.stackKey(charId: string, tier: string, mutation: string): string
+	return charId .. "|" .. tier .. "|" .. mutation
+end
+
+function DataTemplate.parseStackKey(key: string): (string, string, string)
+	local charId, tier, mutation = string.match(key, "^([^|]*)|([^|]*)|([^|]*)$")
+	assert(charId and tier and mutation, "bad stack key " .. key)
+	return charId, tier, mutation
+end
+
+return DataTemplate

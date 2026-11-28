@@ -1,1 +1,120 @@
-# roll-a-hero
+# Hero Card Game
+
+Roblox AFK roll-and-collect hero card game: 8 players per server, one place, no teleports. Players auto-roll
+cards from tiers (Coal to Obsidian), place them on a plot for income, rebirth, and chase weather mutations.
+
+This repo is the Luau backend plus a minimal debug client. Rojo 7 project, tools pinned with Rokit.
+
+- Spec: `../superhero/CLAUDE_CODE_BRIEF.md`
+- Module contracts: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- Studio acceptance checks: [`tests/studio/README.md`](tests/studio/README.md)
+
+## Hard rules
+
+- **Server-authoritative.** The client only sends requests (toggle auto-roll, pick a tier, buy a tier, reroll a
+  grade). The server rolls, validates type, range and ownership of every argument, rate-limits every remote, and
+  writes the data. Never trust a number the client sends.
+- **`workingName` is never shown.** The balancing sheet uses real/Marvel names as working names. They are stored as
+  `workingName` for internal reference only and are never sent to the client. Players see `displayName` (original
+  parody names, filled in by art/design) or the character id until then.
+- **Odds disclosure.** Paid rolls are paid random items, so the client must be able to show current odds. The
+  server publishes the player's luck as the `Luck` Player attribute and the client runs the same
+  `RollMath.probabilities` the server rolls with.
+- **Grade rerolls are never sold for Robux.** Rewarded-ad rewards are timed, non-random boosts.
+- `--!strict` on every Luau file, all save-table keys are strings, `stylua` and `selene` must pass.
+
+## Setup
+
+1. Install [Rokit](https://github.com/rojo-rbx/rokit) (toolchain manager).
+2. From the repo root install the pinned tools (rojo, wally, selene, stylua, luau):
+   ```sh
+   rokit install
+   ```
+3. Install the Rojo plugin in Studio (`rojo plugin install`, or from the Creator Store).
+4. Serve the project and connect from the plugin:
+   ```sh
+   rojo serve                    # default.project.json: the game only
+   rojo serve dev.project.json   # also syncs tests/studio into ServerScriptService.DevTests
+   ```
+5. Publish the place once and turn on **Game Settings > Security > Enable Studio Access to API Services**,
+   otherwise DataStores (saving) and purchases do not work in Studio.
+
+Build a place file without Studio: `rojo build default.project.json -o build.rbxl`.
+
+## Regenerating characters from the balancing sheet
+
+`src/shared/Config/Generated/Characters.luau` is written by `tools/export_balancing.py` from the sheet's STATS tab.
+Never edit it by hand; change the sheet and re-run:
+
+```sh
+uv run --with openpyxl python tools/export_balancing.py "../docs/Game_Character Balancing.xlsx"
+```
+
+or without uv:
+
+```sh
+pip install openpyxl
+python tools/export_balancing.py "../docs/Game_Character Balancing.xlsx"
+```
+
+The script fixes the sheet's locale-mangled numbers (see "Open questions") and prints how many cells it fixed and
+any data warnings. The xlsx stays out of git (`.gitignore`).
+
+## Tests and checks
+
+```sh
+stylua --check src tests
+selene src tests
+luau tests/RollMath.spec.luau
+rojo build default.project.json -o build.rbxl
+```
+
+CI (`.github/workflows/ci.yml`) runs exactly these on every push and pull request, plus a compile check of the
+export script (CI has no xlsx, so it never runs the export).
+
+The Studio checks (100k-roll distribution, rejoin persistence, server-hop lock, BindToClose, failed save during a
+purchase) are step by step in [`tests/studio/README.md`](tests/studio/README.md).
+
+## Layout
+
+```
+default.project.json        game tree (published)
+dev.project.json            same + tests/studio -> ServerScriptService.DevTests
+rokit.toml selene.toml stylua.toml
+tools/export_balancing.py   sheet -> Generated/Characters.luau
+docs/ARCHITECTURE.md        module APIs and dependency graph
+src/
+  shared/  -> ReplicatedStorage.Shared
+    Config/                 Rarities, Tiers, Roles, Rebirths, Weather, Grades, Game, Monetization
+    Config/Generated/       Characters.luau (generated, never hand-edited)
+    RollMath.luau           pure roll/economy math, no requires (tested with the luau CLI)
+    Util/Signal.luau
+  server/  -> ServerScriptService.Server
+    Main.server.luau        starts services in order
+    Remotes.luau            creates ReplicatedStorage.Remotes, rate limiting
+    Services/               DataTemplate, DataService, CardCatalog, InventoryService, RollService,
+                            EconomyService, WeatherService, GamePasses, PurchaseService
+  client/  -> StarterPlayer.StarterPlayerScripts.Client
+    Main.client.luau        debug client: prints syncs, rolls, odds; R/T/B keybinds
+tests/
+  RollMath.spec.luau        luau CLI unit tests
+  studio/                   Studio-only check scripts (dev project only)
+```
+
+Saving: one DataStore (`PlayerData_v1`), one key per player, session-locked with `UpdateAsync`. Robux purchases
+are only acknowledged after a save that contains the receipt has succeeded (see `PurchaseService.luau`).
+Game pass ownership is cached per session and never saved.
+
+## Open questions for the sheet (Binar/Andra)
+
+1. **Base weights.** The sheet lists odds at each stage's *average* luck, not at Luck = 1. They are used as base
+   weights for now (TODO in `Config/Tiers.luau`). Please add a Luck = 1 column.
+2. **Coal Legendary 4.9%** is higher than Coal Epic (3.7%) and Bronze Legendary (3.4%). The luck formula cannot
+   produce that, so it looks like a typo.
+3. **Grade Luck rule: CONFIRMED.** The SKILL TREE tab gives +5% weight on B/A/S/SS/SSS per Grade Luck level, which
+   matches the GRADES "lvl 10" column (`RollMath.gradeProbabilities`, `Game.SKILL.GradeLuck`).
+4. **Locale formatting.** The sheet was typed with European separators (`2.160` became 2.16, `1.584.000` stayed
+   text). The export script repairs it, but switching the sheet to a plain number format would stop it.
+5. **`*` and `**` after some character names.** Meaning unknown; exported as `flag`.
+6. **Monetization.** Perk sizes (VIP, luck pass, fast rolls, multi-roll) and all game pass / product ids in
+   `Config/Monetization.luau` are placeholders. Id 0 = not created yet, skipped by the code.

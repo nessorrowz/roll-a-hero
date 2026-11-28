@@ -1,0 +1,40 @@
+--!strict
+-- General game constants. Values marked (sheet) come from the balancing sheet.
+
+local HOUR = 3600
+
+return table.freeze({
+	MAX_PLAYERS = 8,
+
+	-- rolling
+	LUCK_EXPONENT = 0.4, -- (sheet: ROLL SHOP) weight x Luck^(0.4 x rank)
+	ROLL_TICK = 0.25, -- auto-roll server loop period, seconds
+	ROLL_ACCUMULATOR_CAP = 2, -- max intervals banked, so lag cannot burst
+	CHAIN_LUCK_STEPS = { 2, 4, 8, 16, 32 }, -- (PRD) "if time allows"; not wired yet
+
+	-- inventory
+	MAX_UNIQUE_CARDS = 500,
+	BASE_STORAGE = 50, -- TODO confirm; Character Storage skill adds 25 per level (sheet: SKILL TREE)
+
+	-- card upgrades (sheet: CARD UPGRADES)
+	MAX_CARD_LEVEL = 100,
+
+	-- offline earnings (sheet: REBIRTH)
+	OFFLINE_RATE = 0.25,
+	OFFLINE_CAP = 12 * HOUR,
+	OFFLINE_MIN = 60,
+
+	-- skills (sheet: SKILL TREE). Only the effects the backend needs right now.
+	SKILL = {
+		LuckPower = { max = 20, perLevel = 0.05 }, -- +5% luck per level (additive bonus)
+		RollSpeed = { max = 20, perLevel = 0.1 }, -- -0.1 s interval per level
+		MoneyObtainment = { max = 20, perLevel = 0.05 }, -- +5% base money per level
+		CharacterStorage = { max = 10, perLevel = 25 },
+		GradeObtainment = { max = 3, perLevel = 1 },
+		GradeLuck = { max = 10, perLevel = 0.05 },
+	},
+	MIN_ROLL_INTERVAL = 0.3, -- floor after Roll Speed and passes
+
+	-- saving
+	AUTOSAVE_INTERVAL = 90,
+})
