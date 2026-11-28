@@ -44,7 +44,7 @@ rarity, grade luck 10 gives D 34.48% / B 24.57% / SSS 0.13%, offline earnings ca
 2. `RollDistribution.server.luau` runs on its own and prints one line per Coal rarity: observed % next to the base
    weight %.
 3. Pass: every rarity is within about **0.3 percentage points** of its base weight
-   (Coal: 56.1 / 25.2 / 9.6 / 3.7 / 4.9 / 0.56, renormalised over their sum of 100.06).
+   (Coal: 57.7 / 25.9 / 9.8 / 3.8 / 2.2 / 0.58, renormalised over their sum of 99.98).
 
 ## 3. Odds disclosure (paid rolls show the current odds)
 

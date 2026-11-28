@@ -38,7 +38,7 @@ local function sum(t: { number }): number
 end
 
 -- Coal base weights from Config/Tiers.luau (kept inline so the spec has no Roblox deps)
-local COAL = { 56.1, 25.2, 9.6, 3.7, 4.9, 0.56 }
+local COAL = { 57.7, 25.9, 9.8, 3.8, 2.2, 0.58 }
 local OBSIDIAN = { 39.1, 29.6, 18.9, 12.2, 0.14, 0.03 }
 local GRADES = {
 	{ weight = 40, luckBoosted = false },

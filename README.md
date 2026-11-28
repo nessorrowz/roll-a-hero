@@ -112,8 +112,8 @@ Game pass ownership is cached per session and never saved.
 
 1. **Base weights.** The sheet lists odds at each stage's *average* luck, not at Luck = 1. They are used as base
    weights for now (TODO in `Config/Tiers.luau`). Please add a Luck = 1 column.
-2. **Coal Legendary 4.9%** is higher than Coal Epic (3.7%) and Bronze Legendary (3.4%). The luck formula cannot
-   produce that, so it looks like a typo.
+2. **Coal Legendary 4.9%: RESOLVED.** Confirmed typo. Coal is now 57.7 / 25.9 / 9.8 / 3.8 / 2.2 / 0.58
+   (`Config/Tiers.luau`). Please update the sheet to match.
 3. **Grade Luck rule: CONFIRMED.** The SKILL TREE tab gives +5% weight on B/A/S/SS/SSS per Grade Luck level, which
    matches the GRADES "lvl 10" column (`RollMath.gradeProbabilities`, `Game.SKILL.GradeLuck`).
 4. **Locale formatting.** The sheet was typed with European separators (`2.160` became 2.16, `1.584.000` stayed

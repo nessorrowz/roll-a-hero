@@ -4,8 +4,7 @@
 --
 -- TODO(base weights): the sheet only lists odds at each stage's AVERAGE luck, not at Luck = 1.
 -- These are used as base weights until Binar/Andra add a Luck = 1 column.
--- TODO(sheet typo?): Coal Legendary 4.9% is higher than Coal Epic 3.7% and Bronze Legendary 3.4%;
--- the luck formula cannot produce that. Kept as-is until confirmed.
+-- Coal odds corrected 2026-11-29: the sheet's Coal Legendary 4.9% (above Epic 3.7%) was a confirmed typo.
 
 export type Tier = {
 	id: string,
@@ -30,7 +29,7 @@ local list: { Tier } = {
 		price = 0,
 		rollInterval = 2.9,
 		rarities = LOW,
-		baseWeights = { 56.1, 25.2, 9.6, 3.7, 4.9, 0.56 },
+		baseWeights = { 57.7, 25.9, 9.8, 3.8, 2.2, 0.58 },
 	},
 	{
 		id = "Bronze",
