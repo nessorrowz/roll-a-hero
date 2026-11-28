@@ -23,7 +23,7 @@ local function remote(name: string): RemoteEvent
 	return Remotes:WaitForChild(name) :: RemoteEvent
 end
 
--- Shape of one RollResults entry (RollService.RollResult). `name` is the public name; workingName is never sent.
+-- Shape of one RollResults entry (RollService.RollResult). `name` is the public name (displayName or id).
 type RollResult = {
 	id: string,
 	name: string,

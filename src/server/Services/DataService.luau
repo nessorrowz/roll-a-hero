@@ -127,6 +127,8 @@ end
 -- In-memory stand-in for Studio without API access. Same UpdateAsync contract (nil cancels), and values
 -- round-trip through JSON so anything the real store would reject or mangle shows up here too.
 local function mockStore(): Store
+	-- Hard guard: a live server must never silently skip saving. Live failures kick players instead.
+	assert(RunService:IsStudio(), "[DataService] the in-memory mock store is Studio-only")
 	local memory: { [string]: string } = {}
 	return {
 		isMock = true,

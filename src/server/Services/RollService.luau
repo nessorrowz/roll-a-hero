@@ -4,9 +4,10 @@
 --
 -- Odds disclosure (paid rolls are paid random items): the server publishes two Player attributes,
 --   Luck           = luck for the player's selected tier (tier.luckPower x LuckMultiplier)
---   LuckMultiplier = 1 + sum(bonuses), so the client can compute luck for any tier (e.g. the best
---                    unlocked tier used by paid rolls) as tier.luckPower x LuckMultiplier,
+--   LuckMultiplier = 1 + sum(bonuses), so the client can compute luck for any tier as tier.luckPower x LuckMultiplier,
 -- and the client runs the same RollMath.probabilities to show odds.
+-- EVERY roll, free or paid, uses the selected tier, so the odds shown from `Luck` are always the odds
+-- of the next roll. Do not add a roll path that uses a different tier without disclosing its odds.
 
 local Players = game:GetService("Players")
 
@@ -29,7 +30,7 @@ local WeatherService = require(script.Parent.WeatherService)
 
 type Profile = DataService.Profile
 
--- `name` is publicName (displayName or id), never workingName.
+-- `name` is publicName (displayName or id).
 export type RollResult = {
 	id: string,
 	name: string,
@@ -93,16 +94,6 @@ local function selectedTier(profile: Profile): Tiers.Tier
 		return tier
 	end
 	return Tiers.list[1]
-end
-
-local function bestUnlockedTier(profile: Profile): Tiers.Tier
-	local best = Tiers.list[1]
-	for _, tier in Tiers.list do
-		if profile.data.unlockedTiers[tier.id] and tier.order > best.order then
-			best = tier
-		end
-	end
-	return best
 end
 
 -- Luck for a tier (default: the selected tier). 0 if the player is not loaded.
@@ -189,7 +180,8 @@ function RollService.RollOnce(player: Player, tierId: string): RollResult?
 	return rollOne(player, profile, tier, RollService.ComputeLuck(player, tier.id), true)
 end
 
--- Instant rolls of the best unlocked tier for a developer product. No SaveNow here: PurchaseService
+-- Instant rolls of the player's SELECTED tier for a developer product: the same tier and luck the odds
+-- panel shows (the `Luck` attribute), so paid-roll odds are disclosed at the source. No SaveNow here: PurchaseService
 -- saves right after (its receipt handling depends on that save's result).
 function RollService.GrantPaidRolls(player: Player, n: number): { RollResult }
 	local results: { RollResult } = {}
@@ -198,7 +190,7 @@ function RollService.GrantPaidRolls(player: Player, n: number): { RollResult }
 		return results
 	end
 	local count = math.clamp(math.floor(n), 0, MAX_PAID_ROLLS)
-	local tier = bestUnlockedTier(profile)
+	local tier = selectedTier(profile)
 	local luck = RollService.ComputeLuck(player, tier.id)
 	for _ = 1, count do
 		table.insert(results, rollOne(player, profile, tier, luck, false))

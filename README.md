@@ -14,12 +14,14 @@ This repo is the Luau backend plus a minimal debug client. Rojo 7 project, tools
 - **Server-authoritative.** The client only sends requests (toggle auto-roll, pick a tier, buy a tier, reroll a
   grade). The server rolls, validates type, range and ownership of every argument, rate-limits every remote, and
   writes the data. Never trust a number the client sends.
-- **`workingName` is never shown.** The balancing sheet uses real/Marvel names as working names. They are stored as
-  `workingName` for internal reference only and are never sent to the client. Players see `displayName` (original
-  parody names, filled in by art/design) or the character id until then.
+- **Working names never enter the game.** The balancing sheet uses Marvel names and two real people as working
+  names. The export script does not write them anywhere: characters get opaque ids (`h001`...) and players see
+  `displayName` (original parody names, filled in by art/design) or the id until then. Names stay in the sheet only.
+  `tools/character_ids.json` keeps ids stable between exports by mapping a SHA-256 of each sheet name to its id.
 - **Odds disclosure.** Paid rolls are paid random items, so the client must be able to show current odds. The
   server publishes the player's luck as the `Luck` Player attribute and the client runs the same
-  `RollMath.probabilities` the server rolls with.
+  `RollMath.probabilities` the server rolls with. Every roll, free or paid (roll packs), uses the player's
+  selected tier, so the displayed odds are always the odds of the next roll.
 - **Grade rerolls are never sold for Robux.** Rewarded-ad rewards are timed, non-random boosts.
 - `--!strict` on every Luau file, all save-table keys are strings, `stylua` and `selene` must pass.
 
@@ -47,18 +49,19 @@ Build a place file without Studio: `rojo build default.project.json -o build.rbx
 Never edit it by hand; change the sheet and re-run:
 
 ```sh
-uv run --with openpyxl python tools/export_balancing.py "../docs/Game_Character Balancing.xlsx"
+uv run --with openpyxl python tools/export_balancing.py "path/to/Game_Character Balancing.xlsx"
 ```
 
 or without uv:
 
 ```sh
 pip install openpyxl
-python tools/export_balancing.py "../docs/Game_Character Balancing.xlsx"
+python tools/export_balancing.py "path/to/Game_Character Balancing.xlsx"
 ```
 
 The script fixes the sheet's locale-mangled numbers (see "Open questions") and prints how many cells it fixed and
-any data warnings. The xlsx stays out of git (`.gitignore`).
+any data warnings. The xlsx stays out of git (`.gitignore`). Commit `tools/character_ids.json` with the generated
+file: renaming a character in the sheet gives it a new id (the script reports the old one as orphaned).
 
 ## Tests and checks
 

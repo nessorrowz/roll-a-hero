@@ -7,7 +7,7 @@ This file pins down the module APIs so each service can be built and reviewed on
 
 - `--!strict` on every Luau file. Tabs, 120 cols (stylua). selene `std = "roblox"` must pass.
 - Server-authoritative: clients only send requests. Validate type, range and ownership of every remote argument. Rate-limit every client->server remote with `Remotes.allow(player, name, perSecond, burst?)`.
-- `workingName` is never sent to or shown on the client. Use `displayName or id` in anything player-facing.
+- Sheet (working) names are never exported into the game; characters have opaque ids (`h001`...). Use `displayName or id` in anything player-facing.
 - All save-table keys are strings.
 - Paid rolls show odds: the server publishes the `Luck` Player attribute; the client runs `RollMath.probabilities`.
 - Grade rerolls are never sold for Robux.
@@ -86,7 +86,7 @@ CardCatalog.byId: { [string]: Characters.Character }
 CardCatalog.pool(tierId, rarity): { string }      -- character ids
 CardCatalog.rank(tierId, rarity): number?         -- 0..5
 CardCatalog.stats(charId, tierId): TierStats?
-CardCatalog.publicName(charId): string            -- displayName or id; NEVER workingName
+CardCatalog.publicName(charId): string            -- displayName or id
 ```
 Asserts at require time that every tier rarity has >= 1 character.
 
@@ -153,12 +153,12 @@ PurchaseService._forceSaveFail: boolean   -- test hook (acceptance check: failed
 
 - `Luck`: full luck for the selected tier (`luckPower x (1 + bonuses)`).
 - `LuckMultiplier`: `1 + bonuses`. Odds for ANY tier = `RollMath.probabilities(tier.baseWeights, tier.luckPower x LuckMultiplier, 0.4)`.
-  Paid rolls use the best unlocked tier, so a purchase UI must show odds for that tier with this attribute.
+  Every roll, including paid roll packs, uses the selected tier, so `Luck` gives the exact odds of the next roll.
 
 ## Gameplay notes
 
 - Placing a card already on another slot moves it; placing onto an occupied slot unplaces the old card (it stays in `cards`).
-- `autoDeleteBelowRank` also discards mutated / Doomed pulls (as the brief says). Exempting mutations is a one-line change in `InventoryService.AddPull`.
+- `autoDeleteBelowRank` never discards a mutated card or a top-rank (rank 5) pull.
 - `Game.BASE_STORAGE` / pass `extraStorage` are not enforced yet; only `MAX_UNIQUE_CARDS` (500) is.
 - `GrantPaidRolls` is capped at 1,000 per call and never saves; PurchaseService saves after granting.
 

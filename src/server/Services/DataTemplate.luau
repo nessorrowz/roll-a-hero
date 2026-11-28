@@ -32,7 +32,7 @@ export type Save = {
 	potions: { [string]: number }, -- potion id -> count (later)
 	boosts: { [string]: Boost }, -- "luck", "money", ... timed boosts
 	settings: {
-		autoDeleteBelowRank: number, -- 0 = keep everything; pulls with per-tier rank below this are discarded
+		autoDeleteBelowRank: number, -- 0 = keep everything; lower-rank pulls are discarded (never mutated or top-rank)
 		music: boolean,
 	},
 	stats: {

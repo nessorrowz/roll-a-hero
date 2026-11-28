@@ -3,7 +3,7 @@
 --   pools[tierId][rarity] = sorted list of character ids that roll at that rarity in that tier
 --   ranks[tierId][rarity] = per-tier rank 0..5 (from Tiers.rarities)
 --   byId[charId]          = the character record
--- RULE: anything player-facing uses publicName (displayName or id), NEVER workingName.
+-- RULE: anything player-facing uses publicName (displayName or id). Sheet names are never exported.
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Characters = require(Shared.Config.Generated.Characters)
@@ -80,7 +80,7 @@ function CardCatalog.stats(charId: string, tierId: string): TierStats?
 	return if character then character.tiers[tierId] else nil
 end
 
--- Name shown to players. Falls back to the id until art/design fills displayName; never workingName.
+-- Name shown to players. Falls back to the id until art/design fills displayName.
 function CardCatalog.publicName(charId: string): string
 	local character = CardCatalog.byId[charId]
 	return if character then character.displayName or character.id else charId

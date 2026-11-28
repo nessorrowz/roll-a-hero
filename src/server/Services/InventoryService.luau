@@ -9,6 +9,8 @@
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Game = require(Shared.Config.Game)
 local Rebirths = require(Shared.Config.Rebirths)
+local Tiers = require(Shared.Config.Tiers)
+local Weather = require(Shared.Config.Weather)
 
 local CardCatalog = require(script.Parent.CardCatalog)
 local DataService = require(script.Parent.DataService)
@@ -28,7 +30,8 @@ local function uniqueCount(profile: Profile): number
 	return count
 end
 
--- Adds one fresh pull. Pulls whose per-tier rank is below settings.autoDeleteBelowRank are discarded.
+-- Adds one fresh pull. Pulls whose per-tier rank is below settings.autoDeleteBelowRank are discarded,
+-- except mutated cards and top-rank pulls, which are always kept.
 function InventoryService.AddPull(
 	profile: Profile,
 	charId: string,
@@ -39,7 +42,9 @@ function InventoryService.AddPull(
 	local stats = CardCatalog.stats(charId, tier)
 	local rank = if stats then CardCatalog.rank(tier, stats.rarity) else nil
 	assert(rank, string.format("InventoryService.AddPull: %s does not roll in %s", charId, tier))
-	if rank < data.settings.autoDeleteBelowRank then
+	-- Auto-delete never touches a mutated card (only drops during its own weather) or a top-rank pull.
+	local protected = mutation ~= Weather.NONE or rank == Tiers.TOP_RANK
+	if not protected and rank < data.settings.autoDeleteBelowRank then
 		return "deleted"
 	end
 	local key = DataTemplate.stackKey(charId, tier, mutation)

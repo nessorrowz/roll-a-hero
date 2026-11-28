@@ -20,7 +20,7 @@ export type DevProduct = {
 	id: number,
 	key: string,
 	kind: "Rolls" | "Boost",
-	rolls: number?, -- kind = Rolls: instant rolls of best unlocked tier (paid random item, odds shown)
+	rolls: number?, -- kind = Rolls: instant rolls of the SELECTED tier (paid random item; odds = Luck attribute)
 	boost: string?, -- kind = Boost: boost key in save.boosts
 	amount: number?, -- boost size (additive)
 	duration: number?, -- seconds
