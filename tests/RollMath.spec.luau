@@ -1,0 +1,169 @@
+--!strict
+-- Run from the repo root:  luau tests/RollMath.spec.luau
+-- Exits non-zero on any failure.
+
+local RollMath = require("../src/shared/RollMath")
+
+local passed, failed = 0, 0
+
+local function test(name: string, fn: () -> ())
+	local ok, err = pcall(fn)
+	if ok then
+		passed += 1
+		print("  ok    " .. name)
+	else
+		failed += 1
+		print("  FAIL  " .. name .. "\n        " .. tostring(err))
+	end
+end
+
+local function near(actual: number, expected: number, eps: number, label: string?)
+	if math.abs(actual - expected) > eps then
+		error(string.format("%s: expected %.6f, got %.6f (eps %g)", label or "value", expected, actual, eps), 2)
+	end
+end
+
+local function check(condition: boolean, label: string?)
+	if not condition then
+		error(label or "check failed", 2)
+	end
+end
+
+local function sum(t: { number }): number
+	local s = 0
+	for _, v in t do
+		s += v
+	end
+	return s
+end
+
+-- Coal base weights from Config/Tiers.luau (kept inline so the spec has no Roblox deps)
+local COAL = { 57.7, 25.9, 9.8, 3.8, 2.2, 0.58 }
+local OBSIDIAN = { 39.1, 29.6, 18.9, 12.2, 0.14, 0.03 }
+local GRADES = {
+	{ weight = 40, luckBoosted = false },
+	{ weight = 28, luckBoosted = false },
+	{ weight = 19, luckBoosted = true },
+	{ weight = 9, luckBoosted = true },
+	{ weight = 3, luckBoosted = true },
+	{ weight = 0.9, luckBoosted = true },
+	{ weight = 0.1, luckBoosted = true },
+}
+
+print("RollMath")
+
+test("luck: no bonuses = luck power", function()
+	near(RollMath.luck(1.3, {}), 1.3, 1e-12)
+end)
+
+test("luck: bonuses add, chain multiplies", function()
+	near(RollMath.luck(1.5, { 0.25, 0.1, 0.05 }), 1.5 * 1.4, 1e-12)
+	near(RollMath.luck(1.0, { 0.5 }, 8), 12, 1e-12)
+end)
+
+test("probabilities: luck 1 keeps base weights", function()
+	local total = sum(COAL)
+	local probs = RollMath.probabilities(COAL, 1, 0.4)
+	for i, w in COAL do
+		near(probs[i], w / total, 1e-12, "rank " .. (i - 1))
+	end
+end)
+
+test("probabilities: sum to 1", function()
+	for _, luck in { 0.5, 1, 1.37, 3, 32, 500 } do
+		near(sum(RollMath.probabilities(COAL, luck, 0.4)), 1, 1e-9, "luck " .. luck)
+		near(sum(RollMath.probabilities(OBSIDIAN, luck, 0.4)), 1, 1e-9, "luck " .. luck)
+	end
+end)
+
+test("probabilities: higher luck raises the top rarity and lowers the bottom", function()
+	local prevTop, prevBottom = -1, 2
+	for _, luck in { 1, 1.5, 2, 4, 16, 32 } do
+		local probs = RollMath.probabilities(COAL, luck, 0.4)
+		check(probs[6] > prevTop, "top rarity did not rise at luck " .. luck)
+		check(probs[1] < prevBottom, "bottom rarity did not fall at luck " .. luck)
+		prevTop, prevBottom = probs[6], probs[1]
+	end
+end)
+
+test("pick: boundaries and fallback", function()
+	local probs = { 0.5, 0.3, 0.2 }
+	check(RollMath.pick(probs, 0) == 1)
+	check(RollMath.pick(probs, 0.4999) == 1)
+	check(RollMath.pick(probs, 0.5) == 2)
+	check(RollMath.pick(probs, 0.7999) == 2)
+	check(RollMath.pick(probs, 0.8) == 3)
+	check(RollMath.pick(probs, 0.99999999) == 3)
+	check(RollMath.pick({ 0.3, 0.3 }, 0.9) == 2, "fallback to last index")
+end)
+
+test("pick: deterministic sweep matches probabilities", function()
+	local probs = RollMath.probabilities(COAL, 1, 0.4)
+	local counts = table.create(6, 0)
+	local n = 100000
+	for k = 0, n - 1 do
+		local i = RollMath.pick(probs, (k + 0.5) / n)
+		counts[i] += 1
+	end
+	for i, p in probs do
+		near(counts[i] / n, p, 1 / n + 1e-9, "rank " .. (i - 1))
+	end
+end)
+
+test("mutationChance: rank multipliers", function()
+	local mult = { 1.0, 0.8, 0.6, 0.4, 0.2, 0.1 }
+	near(RollMath.mutationChance(0.05, 0, mult), 0.05, 1e-12)
+	near(RollMath.mutationChance(0.05, 2, mult), 0.03, 1e-12)
+	near(RollMath.mutationChance(0.01, 5, mult), 0.001, 1e-12)
+end)
+
+test("gradeProbabilities: level 0 keeps sheet weights", function()
+	local probs = RollMath.gradeProbabilities(GRADES, 0, 0.05)
+	near(probs[1], 0.40, 1e-12, "D")
+	near(probs[7], 0.001, 1e-12, "SSS")
+	near(sum(probs), 1, 1e-12)
+end)
+
+test("gradeProbabilities: level 10 matches GRADES sheet (D 34.48, B 24.57, SSS 0.13)", function()
+	local probs = RollMath.gradeProbabilities(GRADES, 10, 0.05)
+	near(probs[1] * 100, 34.48, 0.005, "D")
+	near(probs[3] * 100, 24.57, 0.005, "B")
+	near(probs[7] * 100, 0.13, 0.005, "SSS")
+	near(sum(probs), 1, 1e-12)
+end)
+
+test("offlineEarnings: ignores gaps under 60 s", function()
+	check(RollMath.offlineEarnings(59, 100, 0.25, 12 * 3600, 60) == 0)
+	check(RollMath.offlineEarnings(60, 100, 0.25, 12 * 3600, 60) == 1500)
+end)
+
+test("offlineEarnings: caps at 12 h", function()
+	local cap = 12 * 3600
+	local atCap = RollMath.offlineEarnings(cap, 151, 0.25, cap, 60)
+	check(atCap == math.floor(cap * 151 * 0.25))
+	check(RollMath.offlineEarnings(cap * 3, 151, 0.25, cap, 60) == atCap)
+end)
+
+test("offlineEarnings: floors", function()
+	check(RollMath.offlineEarnings(61, 1.1, 0.25, 43200, 60) == 16)
+end)
+
+test("levelMultiplier: x1 at 1, x10 at 100", function()
+	near(RollMath.levelMultiplier(1), 1, 1e-12)
+	near(RollMath.levelMultiplier(100), 10, 1e-12)
+end)
+
+test("upgradeCost: Coal Common (10/s) level 1 -> 2 costs 1,980 (sheet example)", function()
+	check(RollMath.upgradeCost(10, 1, 2.2) == 1980)
+end)
+
+test("rollInterval: reduction, pass divisor and floor", function()
+	near(RollMath.rollInterval(2.9, 0, 1, 0.3), 2.9, 1e-12)
+	near(RollMath.rollInterval(2.9, 0.5, 1.5, 0.3), 1.6, 1e-12)
+	near(RollMath.rollInterval(1.1, 2.0, 1, 0.3), 0.3, 1e-12)
+end)
+
+print(string.format("\n%d passed, %d failed", passed, failed))
+if failed > 0 then
+	error(string.format("%d test(s) failed", failed))
+end

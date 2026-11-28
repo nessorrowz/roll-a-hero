@@ -1,0 +1,114 @@
+# Studio acceptance checks
+
+Manual checks from section 5 of the brief (`../superhero/CLAUDE_CODE_BRIEF.md`). The automated one
+(`luau tests/RollMath.spec.luau`) runs in CI. Everything below needs Roblox Studio.
+
+The scripts in this folder sync **only** with the dev project:
+
+```sh
+rojo serve dev.project.json
+```
+
+They land in `ServerScriptService.DevTests`. `default.project.json` (what gets published) never includes them.
+
+| Script | What it does |
+| --- | --- |
+| `DevCommands.server.luau` | Studio-only `_G.Dev` helpers: `setWeather`, `giveMoney`, `forceSaveFail`, `saveNow`, `receipts`. It does nothing outside Studio. |
+| `RollDistribution.server.luau` | 100,000 Coal rolls at luck 1, compared with the Coal base weights. |
+
+## Before you start
+
+1. Publish the place once (File > Publish to Roblox). DataStores and purchases need a real universe.
+2. Game Settings > Security: turn on **Enable Studio Access to API Services**.
+3. `rojo serve dev.project.json` and connect the Rojo plugin.
+4. Open the Output window. Every check below reads it.
+5. To run `_G.Dev...` lines: start Play, switch the command bar to the server (the "Current: Client/Server" toggle
+   on the Home/Test tab), then type into the command bar.
+
+Logs to look for: `[Server] started`, `[Client] debug client ready`, `[Data] synced ...`, `[Roll] ...`, `[Odds] ...`.
+
+---
+
+## 1. RollMath unit tests (CI)
+
+```sh
+luau tests/RollMath.spec.luau
+```
+
+Pass: `N passed, 0 failed`. It covers: luck 1 keeps base weights, probabilities sum to 1, more luck raises the top
+rarity, grade luck 10 gives D 34.48% / B 24.57% / SSS 0.13%, offline earnings cap at 12 h and ignore gaps under 60 s.
+
+## 2. 100k Coal distribution
+
+1. Play (solo is fine).
+2. `RollDistribution.server.luau` runs on its own and prints one line per Coal rarity: observed % next to the base
+   weight %.
+3. Pass: every rarity is within about **0.3 percentage points** of its base weight
+   (Coal: 57.7 / 25.9 / 9.8 / 3.8 / 2.2 / 0.58, renormalised over their sum of 99.98).
+
+## 3. Odds disclosure (paid rolls show the current odds)
+
+1. Play. Output shows `[Odds] Coal @ luck 1.000: Common ...%`.
+2. Command bar (server): `_G.Dev.setWeather("Doomsday")`.
+3. Pass: the client prints a new `[Odds]` line with a higher luck and a higher top-rarity %, computed with the same
+   `RollMath.probabilities` the server rolls with. `_G.Dev.setWeather(nil)` brings it back.
+4. Press **T** after unlocking a second tier (see check 4): the odds line follows the selected tier.
+
+## 4. Rejoin persistence
+
+1. Play. Press **R** (auto-roll on). Wait for a few `[Roll]` lines.
+2. `_G.Dev.giveMoney(300000)`, then press **B** (buys Bronze), then **T** (selects Bronze).
+3. Note `money`, the selected tier and the number of rolls (`[Data] synced ...` lines).
+4. Stop Play. Output shows the leave save (no `[DataService]` save warnings).
+5. Play again.
+6. Pass: money, Bronze unlocked and selected, auto-roll state and the pulled stacks are all back. If you were gone
+   longer than 60 s with cards on the plot, `While you were away: +N coins` is printed.
+
+## 5. Server hop: session lock wait, no duplication
+
+Needs the published place and two servers. Studio cannot do this alone.
+
+1. Publish the current build (`rojo build default.project.json -o build.rbxl`, open it, publish), or sync and publish.
+2. Join server A from the Roblox client. Roll until you have some stacks. Note the counts.
+3. Leave and **immediately** join a different server (a friend's server, or "Join" a specific server from the
+   server list, or start a second server with two accounts).
+4. Pass:
+   - server B logs that the save is locked and retries (up to 6 times, 5 s apart) instead of loading at once,
+   - it loads as soon as server A has released (usually within a few seconds),
+   - card counts are exactly what server A had: no duplicates, nothing lost.
+5. Optional: if A never releases (kill it while you are in B's retry loop), B kicks after the retries with a
+   friendly message. Rejoining after 5 minutes works because the lock goes stale.
+
+## 6. BindToClose saves everyone on shutdown
+
+1. In the published place, join with one or two accounts. Roll and buy something so the save is dirty.
+2. Creator Dashboard > your experience > Servers (or the place's "..." menu > **Shut Down All Servers**).
+3. Rejoin.
+4. Pass: everything done right before the shutdown is there. In Studio you can approximate it: Play with
+   "Clients and Servers" (2 players), make changes, then press Stop on the server window; the Output shows the
+   parallel release saves finishing inside 25 s.
+
+## 7. Failed save during ProcessReceipt: never granted twice
+
+Needs at least one developer product with a real id in `src/shared/Config/Monetization.luau`
+(id 0 = skipped). A Rolls product is easiest to count.
+
+1. Play. Note your stack counts / `stats.totalRolls` (`[Data] synced ...`).
+2. Command bar (server): `_G.Dev.forceSaveFail(true)`
+   (or tick the `ForceSaveFail` attribute on `ServerScriptService.DevTests.DevCommands`).
+3. Buy the product from a test prompt, e.g. in the command bar (client view):
+   `game:GetService("MarketplaceService"):PromptProductPurchase(game.Players.LocalPlayer, <productId>)`.
+4. Output shows `[PurchaseService] _forceSaveFail is on: treating SaveNow as failed`. The rolls appear once in
+   `[Roll]` lines, and ProcessReceipt answered **NotProcessedYet**.
+5. `_G.Dev.receipts()` shows the PurchaseId with `pending=true` (or `pending=false` if an autosave already wrote it,
+   which is correct: autosave counts as a write).
+6. `_G.Dev.forceSaveFail(false)`.
+7. Make Roblox retry: stop Play and Play again (Roblox redelivers unfinished receipts on join), or wait for the
+   periodic retry.
+8. Pass:
+   - no new `[Roll]` lines for that purchase and roll counts did not go up a second time,
+   - the receipt is answered PurchaseGranted (it is not delivered again on the next join),
+   - `_G.Dev.receipts()` shows the id with `pending=false`.
+9. Also try the rejoin path with the save still failing: leave while `forceSaveFail` is on. The leave save is a
+   normal DataService save (not forced to fail), so the receipt reaches the DataStore; on rejoin ProcessReceipt
+   finds it already written and answers PurchaseGranted without granting again.
