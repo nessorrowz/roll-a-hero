@@ -5,7 +5,8 @@ cards from tiers (Coal to Obsidian), place them on a plot for income, rebirth, a
 
 This repo is the Luau backend plus a minimal debug client. Rojo 7 project, tools pinned with Rokit.
 
-- Spec: `../superhero/CLAUDE_CODE_BRIEF.md`
+- Spec: [`docs/BRIEF.md`](docs/BRIEF.md)
+- Product spec (PRD): [`docs/PRD.md`](docs/PRD.md)
 - Module contracts: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - Studio acceptance checks: [`tests/studio/README.md`](tests/studio/README.md)
 
@@ -14,7 +15,7 @@ This repo is the Luau backend plus a minimal debug client. Rojo 7 project, tools
 - **Server-authoritative.** The client only sends requests (toggle auto-roll, pick a tier, buy a tier, reroll a
   grade). The server rolls, validates type, range and ownership of every argument, rate-limits every remote, and
   writes the data. Never trust a number the client sends.
-- **Working names never enter the game.** The balancing sheet uses Marvel names and two real people as working
+- **Working names never enter the game.** The balancing sheet uses third-party character names and two real people as working
   names. The export script does not write them anywhere: characters get opaque ids (`h001`...) and players see
   `displayName` (original parody names, filled in by art/design) or the id until then. Names stay in the sheet only.
   `tools/character_ids.json` keeps ids stable between exports by mapping a SHA-256 of each sheet name to its id.
@@ -60,7 +61,9 @@ python tools/export_balancing.py "path/to/Game_Character Balancing.xlsx"
 ```
 
 The script fixes the sheet's locale-mangled numbers (see "Open questions") and prints how many cells it fixed and
-any data warnings. The xlsx stays out of git (`.gitignore`). Commit `tools/character_ids.json` with the generated
+The script fixes the sheet's locale-mangled numbers (see "Open questions") and prints how many cells it fixed. It
+**fails** if any stat does not strictly grow from tier to tier, which is what caught the `21.0`-means-`21000` cells.
+The xlsx stays out of git (`.gitignore`). Commit `tools/character_ids.json` with the generated
 file: renaming a character in the sheet gives it a new id (the script reports the old one as orphaned).
 
 ## Tests and checks
@@ -86,6 +89,8 @@ dev.project.json            same + tests/studio -> ServerScriptService.DevTests
 rokit.toml selene.toml stylua.toml
 tools/export_balancing.py   sheet -> Generated/Characters.luau
 docs/ARCHITECTURE.md        module APIs and dependency graph
+docs/BRIEF.md               original backend spec (the "brief") + as-built log of deviations
+docs/PRD.md                 product spec: MVP scope, launch content, risks, post-launch
 src/
   shared/  -> ReplicatedStorage.Shared
     Config/                 Rarities, Tiers, Roles, Rebirths, Weather, Grades, Game, Monetization

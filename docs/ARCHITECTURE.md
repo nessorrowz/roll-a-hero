@@ -1,6 +1,7 @@
 # Architecture and service contracts
 
-Source of truth for the original spec: `../superhero/CLAUDE_CODE_BRIEF.md` (the "brief").
+Source of truth for the original spec: [`BRIEF.md`](BRIEF.md) (the "brief"). The product scope is
+in [`PRD.md`](PRD.md).
 This file pins down the module APIs so each service can be built and reviewed on its own.
 
 ## Rules (from the brief, non-negotiable)
