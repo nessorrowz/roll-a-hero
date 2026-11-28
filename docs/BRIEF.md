@@ -16,12 +16,12 @@ Hard rules:
 
 ## 1. Repo base
 
-Tooling: Rojo 7 + Rokit (rojo, wally, selene, stylua). Luau with `--!strict` on every file.
+Tooling: Rojo 7 + Rokit (rojo, selene, stylua, luau). Luau with `--!strict` on every file.
 
 ```
 hero-card-game/
   default.project.json
-  rokit.toml            # rojo, wally, selene, stylua
+  rokit.toml            # rojo, selene, stylua, luau
   selene.toml           # std = "roblox"
   stylua.toml           # tabs, 120 cols
   .gitignore            # *.rbxl, *.rbxlx, Packages/, sourcemap.json
@@ -45,7 +45,6 @@ hero-card-game/
     client/                     -> StarterPlayer.StarterPlayerScripts.Client
       Main.client.luau
   tests/RollMath.spec.luau      # runs with the plain `luau` CLI
-  .github/workflows/ci.yml      # stylua --check, selene, luau tests
 ```
 
 Start order in `Main.server.luau`: Remotes, DataService, GamePasses, WeatherService, EconomyService, RollService, PurchaseService. Hook `DataService.Loaded` for offline earnings and the first data sync.
@@ -170,7 +169,7 @@ Track "pending receipts" per profile and clear an id only after a write that inc
 
 ## 7. Suggested commit order
 
-1. Repo skeleton, Rojo project, tooling, CI.
+1. Repo skeleton, Rojo project, tooling, and the local check suite.
 2. Config + export script + generated characters + CardCatalog.
 3. RollMath + tests.
 4. DataTemplate + DataService (session lock, autosave, release, BindToClose).
@@ -192,5 +191,7 @@ Deviations from the plan above, all deliberate:
   tier monotonicity and **fails** if any stat does not strictly grow across tiers.
 - **Coal Legendary odds** were `4.9%`, above Coal Epic `3.7%`; no luck value can produce that. Confirmed
   a typo and corrected to `2.2%`, so Coal is `57.7 / 25.9 / 9.8 / 3.8 / 2.2 / 0.58`.
+- **No CI.** The GitHub Actions workflow was removed on purpose; checks (stylua, selene, luau tests,
+  rojo build) are run locally before pushing. Nothing enforces them on the remote, so run them yourself.
 - **Not yet built** (see `README.md` scope notes): the game world, UI, auto-battle, the upgrade/skill
   tree, the weather schedule, leaderboards and analytics. The backend services above are complete.

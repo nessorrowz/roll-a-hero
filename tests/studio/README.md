@@ -1,7 +1,7 @@
 # Studio acceptance checks
 
 Manual checks from section 5 of the brief ([`docs/BRIEF.md`](../../docs/BRIEF.md)). The automated one
-(`luau tests/RollMath.spec.luau`) runs in CI. Everything below needs Roblox Studio.
+(`luau tests/RollMath.spec.luau`) runs locally. Everything below needs Roblox Studio.
 
 The scripts in this folder sync **only** with the dev project:
 
@@ -29,7 +29,7 @@ Logs to look for: `[Server] started`, `[Client] debug client ready`, `[Data] syn
 
 ---
 
-## 1. RollMath unit tests (CI)
+## 1. RollMath unit tests (local)
 
 ```sh
 luau tests/RollMath.spec.luau

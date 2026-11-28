@@ -5,8 +5,10 @@
 
 [tools]
 rojo = "rojo-rbx/rojo@7.7.1"
-wally = "UpliftGames/wally@0.3.2"
 selene = "Kampfkarren/selene@0.32.0"
 StyLua = "JohnnyMorganz/StyLua@2.6.0"
 luau = "luau-lang/luau@0.748.0"
-luau-lsp = "JohnnyMorganz/luau-lsp@1.70.1"
+
+# Removed: wally (no wally.toml, no Packages/, nothing requires a package) and
+# luau-lsp (no .luaurc, not referenced by any config or script). Re-add either when
+# the project actually starts using it.

@@ -29,10 +29,12 @@ This repo is the Luau backend plus a minimal debug client. Rojo 7 project, tools
 ## Setup
 
 1. Install [Rokit](https://github.com/rojo-rbx/rokit) (toolchain manager).
-2. From the repo root install the pinned tools (rojo, wally, selene, stylua, luau):
+2. From the repo root install the pinned tools (rojo, selene, stylua, luau):
    ```sh
    rokit install
    ```
+   Rokit is optional. The four tools are ordinary release binaries; install them yourself and put them on
+   `PATH` if you prefer (`stylua`, `selene`, `rojo`, `luau`). Only these four are used.
 3. Install the Rojo plugin in Studio (`rojo plugin install`, or from the Creator Store).
 4. Serve the project and connect from the plugin:
    ```sh
@@ -75,8 +77,10 @@ luau tests/RollMath.spec.luau
 rojo build default.project.json -o build.rbxl
 ```
 
-CI (`.github/workflows/ci.yml`) runs exactly these on every push and pull request, plus a compile check of the
-export script (CI has no xlsx, so it never runs the export).
+Everything is run locally; there is no CI. Run all four before you push. The tools are pinned in `rokit.toml`
+(rojo 7.7.1, stylua 2.6.0, selene 0.32.0, luau 0.748.0); `rokit install` sets them up, or install them individually.
+Also run `python -m py_compile tools/export_balancing.py` after touching the export script (it cannot be run
+without the sheet, which is not in git).
 
 The Studio checks (100k-roll distribution, rejoin persistence, server-hop lock, BindToClose, failed save during a
 purchase) are step by step in [`tests/studio/README.md`](tests/studio/README.md).
