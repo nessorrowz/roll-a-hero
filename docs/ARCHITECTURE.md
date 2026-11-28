@@ -21,7 +21,7 @@ src/shared  -> ReplicatedStorage.Shared
   RollMath.luau                         (pure; no require)
   Util/Signal.luau
 src/server  -> ServerScriptService.Server
-  Main.server.luau     start order: Remotes, DataService, WeatherService, EconomyService, RollService, PurchaseService
+  Main.server.luau     start order: Remotes, DataService, GamePasses, WeatherService, EconomyService, RollService, PurchaseService
   Remotes.luau
   Services/
     DataTemplate.luau  DataService.luau
