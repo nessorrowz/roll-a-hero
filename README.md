@@ -85,6 +85,20 @@ without the sheet, which is not in git).
 The Studio checks (100k-roll distribution, rejoin persistence, server-hop lock, BindToClose, failed save during a
 purchase) are step by step in [`tests/studio/README.md`](tests/studio/README.md).
 
+### TODO (not built yet): pre-push hook
+
+Nothing verifies the four commands above except you running them. The intended cheap safety net, which
+replaces the removed CI without any third-party action, is a checked-in `.git/hooks/pre-push` that runs
+`stylua --check`, `selene`, the luau tests and the rojo build, and blocks the push on failure.
+
+Decisions still open when we do it:
+
+- Ship it as a tracked file plus `git config core.hooksPath .githooks` so it survives a fresh clone
+  (`.git/hooks` is not committed), or as a one-line `setup.sh` the team runs once.
+- Whether a red hook should be a hard block or a warn only. A hard block needs an escape hatch
+  (`git push --no-verify`) documented next to it, or it will be bypassed angrily and silently.
+- Whether to include `rojo build` (slowest step, ~1s) or keep the hook to stylua/selene/luau for speed.
+
 ## Layout
 
 ```
