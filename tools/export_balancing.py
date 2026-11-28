@@ -24,7 +24,10 @@ What it reads (STATS tab):
 Number clean-up: the sheet was typed with a European locale, so "2.160" became the
 number 2.16 and "1.584.000" stayed as text. Every stat in the sheet is a whole
 number, so a fractional value is treated as thousands (x1000) and dotted text has
-its dots removed. The script prints how many cells it fixed.
+its dots removed. "21.000" became the whole number 21.0, indistinguishable from a
+real 21, so a second pass uses the fact that stats always grow tier over tier: a
+whole number smaller than the previous tier's value is treated as thousands. The
+export then fails if any stat does not strictly grow across tiers.
 """
 import hashlib
 import json
@@ -88,7 +91,7 @@ def main(path):
 
     id_map = load_id_map()
     seen = set()
-    fixes, warnings, chars, new_ids = [], [], [], []
+    fixes, warnings, chars, new_ids, second_pass = [], [], [], [], []
     row = FIRST_ROW
     while ws.cell(row, col("C")).value:
         role = ws.cell(row, col("A")).value.strip()
@@ -106,6 +109,24 @@ def main(path):
                 "attack": clean_number(ws.cell(row, c0 + 1).value, fixes, f"row {row} {tier} attack"),
                 "hp": clean_number(ws.cell(row, c0 + 2).value, fixes, f"row {row} {tier} hp"),
             }
+        # Second pass: Excel also stored "21.000" as the whole number 21.0, which the first pass cannot
+        # tell apart from a real 21. Stats always grow tier over tier, so a whole number smaller than the
+        # previous tier's value is a mangled thousands value. Then every stat must strictly grow.
+        for stat in ("money", "attack", "hp"):
+            prev = None
+            for i, tier in enumerate(TIERS):
+                c0 = col("E") + i * 3 + ("money", "attack", "hp").index(stat)
+                raw = ws.cell(row, c0).value
+                value = tiers[tier][stat]
+                whole = isinstance(raw, (int, float)) and float(raw).is_integer()
+                if prev is not None and whole and value < prev:
+                    value *= 1000
+                    tiers[tier][stat] = value
+                    fixes.append(raw)
+                    second_pass.append(f"row {row} {tier} {stat}: {raw} -> {value}")
+                if prev is not None and value <= prev:
+                    warnings.append(f"row {row} {tier} {stat}: {value} does not grow from previous tier ({prev})")
+                prev = value
         h = name_hash(raw_name)
         if h in seen:
             warnings.append(f"row {row}: duplicate character name")
@@ -165,6 +186,9 @@ def main(path):
 
     print(f"wrote {len(chars)} characters to {OUT}")
     print(f"fixed {len(fixes)} locale-mangled numbers (e.g. 2.16 -> 2160)")
+    print(f"  of which {len(second_pass)} whole numbers fixed by the tier-growth pass (e.g. 21.0 -> 21000):")
+    for line in second_pass:
+        print("    " + line)
     if new_ids:
         print(f"assigned {len(new_ids)} new ids: " + ", ".join(new_ids))
     orphaned = sorted(v for k, v in id_map.items() if k not in seen)
