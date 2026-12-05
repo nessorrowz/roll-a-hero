@@ -195,3 +195,13 @@ Deviations from the plan above, all deliberate:
   rojo build) are run locally before pushing. Nothing enforces them on the remote, so run them yourself.
 - **Not yet built** (see `README.md` scope notes): the game world, UI, auto-battle, the upgrade/skill
   tree, the weather schedule, leaderboards and analytics. The backend services above are complete.
+- **Luck and odds (Sprint 1, sections 3 and 9).** Luck now lives in `LuckService` as `{ source, kind, value }`
+  entries published as `LuckBreakdown` next to `Luck`; `LuckMultiplier` is gone. Paid luck (passes, the Robux luck
+  boost) multiplies and earned luck adds, so section 4's "paid luck passes are additive bonuses" no longer holds.
+  Rolls go through `RollMath.currentOdds`, the function the odds display uses.
+- **Roll interval is a player stat** (Sprint 1, 2d): `max(1.0, 3.0 - 0.1 x Roll Speed level) / pass speed-up`,
+  replacing section 4's `tier.rollInterval / rollSpeedPerk` and the old 0.3 s floor. Changing tier no longer resets
+  the banked roll time.
+- **Monetization** ids are per environment (`ids.test` / `ids.live` by `game.GameId`) and looked up by key. The pass
+  list is LuckPass, ExtraLuck, VIP, DoubleCash, RollSpeed, DoubleRoll; the old FastRolls, MultiRoll and ExtraSlots
+  passes are gone. The Studio test product id lives in `tests/studio/TestOverrides.luau`, not in config.

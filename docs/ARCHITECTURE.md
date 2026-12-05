@@ -10,7 +10,8 @@ This file pins down the module APIs so each service can be built and reviewed on
 - Server-authoritative: clients only send requests. Validate type, range and ownership of every remote argument. Rate-limit every client->server remote with `Remotes.allow(player, name, perSecond, burst?)`.
 - Sheet (working) names are never exported into the game; characters have opaque ids (`h001`...). Use `displayName or id` in anything player-facing.
 - All save-table keys are strings.
-- Paid rolls show odds: the server publishes the `Luck` Player attribute; the client runs `RollMath.probabilities`.
+- Paid rolls show odds: the server publishes the `Luck` (and `LuckBreakdown`) Player attributes; the roll and every
+  odds display call the ONE odds function `RollMath.currentOdds`.
 - Grade rerolls are never sold for Robux.
 
 ## Layout
@@ -19,19 +20,20 @@ This file pins down the module APIs so each service can be built and reviewed on
 src/shared  -> ReplicatedStorage.Shared
   Config/{Rarities,Tiers,Roles,Rebirths,Weather,Grades,Game,Monetization}.luau
   Config/Generated/Characters.luau     (tools/export_balancing.py, never hand-edited)
-  RollMath.luau                         (pure; no require)
+  RollMath.luau                         (pure; no require): currentOdds, composeLuck, rollInterval, ...
   Util/Signal.luau
 src/server  -> ServerScriptService.Server
-  Main.server.luau     start order: Remotes, DataService, GamePasses, WeatherService, EconomyService, RollService, PurchaseService
+  Main.server.luau     start order: Remotes, DataService, GamePasses, WeatherService, LuckService, EconomyService, RollService, PurchaseService
   Remotes.luau
   Services/
     DataTemplate.luau  DataService.luau
-    CardCatalog.luau   InventoryService.luau  RollService.luau
+    CardCatalog.luau   InventoryService.luau  RollService.luau  LuckService.luau
     EconomyService.luau  WeatherService.luau
     GamePasses.luau    PurchaseService.luau
 src/client  -> StarterPlayer.StarterPlayerScripts.Client
   Main.client.luau
 tests/RollMath.spec.luau   (luau CLI)
+tests/Odds.spec.luau       (luau CLI: currentOdds, 200k seeded pick, composeLuck, roll interval)
 tests/studio/*.server.luau (synced only by dev.project.json)
 ```
 
@@ -46,9 +48,10 @@ CardCatalog   (Config only)
 GamePasses    (Config only)
 WeatherService(Config only)
 InventoryService <- DataService, CardCatalog, DataTemplate, GamePasses
-EconomyService   <- DataService, WeatherService, GamePasses, InventoryService, CardCatalog
-RollService      <- DataService, CardCatalog, InventoryService, WeatherService, GamePasses
-PurchaseService  <- DataService, RollService, GamePasses
+LuckService      <- DataService, WeatherService, GamePasses
+EconomyService   <- DataService, WeatherService, GamePasses, InventoryService, CardCatalog, LuckService
+RollService      <- DataService, CardCatalog, InventoryService, WeatherService, GamePasses, LuckService
+PurchaseService  <- DataService, RollService, GamePasses, LuckService
 ```
 
 ## Save shape
@@ -118,10 +121,25 @@ WeatherService.endsAt(): number?                        -- os.time() the active 
 GamePasses.Start()
 GamePasses.Owns(player, key: string): boolean
 GamePasses.Changed: Signal<(Player, string)>
-GamePasses.perk(player, field): number      -- combined perk value from owned passes
+GamePasses.perk(player, field): number      -- combined numeric perk value from owned passes
                                             -- ("moneyMult"/"rollSpeedMult"/"rollsPerTick" multiply from 1,
-                                            --  "luckBonus"/"extraSlots"/"extraStorage" add from 0)
+                                            --  "extraSlots"/"extraStorage" add from 0). Luck: LuckService.
 ```
+
+### Monetization (Config, shared)
+
+```lua
+Monetization.ENVIRONMENT: "test" | "live"   -- live only if game.GameId == GAME_IDS.live (and that is not 0)
+Monetization.gamePasses / devProducts       -- ids resolved from ids[ENVIRONMENT] at require time
+Monetization.passByKey[key] / productByKey[key]
+Monetization.passById[id] / productById[id] -- created items only (id ~= 0)
+Monetization.passId(key) / productId(key): number   -- 0 = not created: hide the item
+export type Perk = { kind: "add" | "mult", value: number }
+```
+Code uses keys (`"LuckPass"`, `"ExtraLuck"`, `"VIP"`, `"DoubleCash"`, `"RollSpeed"`, `"DoubleRoll"`, products
+`"Rolls10"`, `"Rolls100"`, `"Luck15m"`, `"Money15m"`), never numbers. No Robux prices in config (read at runtime
+with `GetProductInfo`). Pass luck perks (`luck = { kind = "mult", value = 1.5 }`) become LuckService sources.
+The `"luck"` boost (Luck15m) is a Robux timed boost and multiplies; its `amount` is the factor.
 
 ### EconomyService
 
@@ -133,11 +151,38 @@ EconomyService.BaseIncome(profile): number    -- sum(plot money x level x grade 
 EconomyService.Income(player): number         -- online: base x (1 + weather.baseMoney + money skill + money boost) x pass moneyMult
 ```
 
+### LuckService
+
+The only place luck is computed. `RollMath.composeLuck(sources)` = product of `"mult"` values x (1 + sum of
+`"add"` values). Paid luck multiplies, earned luck adds:
+`luck = tierPower x (1 + rebirth + skill + relic + weather + potion) x LuckPass x ExtraLuck x VIP x boost x chain`.
+
+```lua
+export type LuckSource = { source: string, kind: "add" | "mult", value: number }   -- = RollMath.LuckSource
+LuckService.Start()                          -- refresh on DataService.Loaded, WeatherService.Changed, GamePasses.Changed
+LuckService.sources(player, tierId: string?): { LuckSource }   -- default: selected tier; {} if not loaded
+LuckService.luck(player, tierId: string?): number              -- composeLuck(sources); 0 if not loaded / unknown tier
+LuckService.refresh(player)                  -- recompute and republish Luck / LuckBreakdown if changed
+LuckService.selectedTier(profile): Tiers.Tier   -- selected tier if valid and unlocked, else Coal (the roll tier)
+LuckService.SOURCE                           -- { TIER = "tier", REBIRTH = "rebirth", SKILL = "skill",
+                                             --   WEATHER = "weather", BOOST = "luckBoost" }
+```
+Sources (Sprint 1): `tier` (mult, `tier.luckPower`, always first), `rebirth` (add), `skill` (add, Luck Power
+level), `weather` (add), one entry per owned pass with a `luck` perk named by its key (`LuckPass` x1.5,
+`ExtraLuck` x3, `VIP` x1.2), `luckBoost` (mult, active Robux luck boost). Neutral entries (add 0, mult 1) are left
+out. Relics, potions (add) and chain luck (mult, per roll) add one entry each later.
+
+Call `refresh` after anything that changes a source. Wired today: profile load, `SelectTier` (RollService),
+`BuyTier` and `Rebirth` (EconomyService), weather change, pass ownership change, a product grant (PurchaseService),
+and a timer at the luck boost's expiry. It is not recomputed every frame.
+
 ### RollService
 
 ```lua
 RollService.Start()
-RollService.ComputeLuck(player, tierId: string?): number   -- default: selected tier
+RollService.ComputeLuck(player, tierId: string?): number   -- alias of LuckService.luck (kept for old callers)
+RollService.Interval(player, profile): number              -- auto-roll interval, a PLAYER stat:
+                                                           -- max(1.0, 3.0 - 0.1 x RollSpeed level) / pass rollSpeedMult
 RollService.RollOnce(player, tierId): RollResult?
 RollService.GrantPaidRolls(player, n): { RollResult }
 export type RollResult = { id: string, name: string, tier: string, rarity: string, rank: number, mutation: string, kept: boolean }
@@ -148,13 +193,31 @@ export type RollResult = { id: string, name: string, tier: string, rarity: strin
 ```lua
 PurchaseService.Start()    -- MarketplaceService.ProcessReceipt, receipt pruning
 PurchaseService._forceSaveFail: boolean   -- test hook (acceptance check: failed save during ProcessReceipt)
+PurchaseService._testProducts: { [number]: string }   -- test hook: extra product id -> Monetization key,
+                                                      -- honoured only in Studio (set from tests/studio/TestOverrides)
 ```
+ProcessReceipt: receipt `ProductId` -> product (and its key) -> handler (`Rolls` / `Boost`). Unknown ids answer
+NotProcessedYet; id 0 never matches.
 
 ## Player attributes (server -> client)
 
-- `Luck`: full luck for the selected tier (`luckPower x (1 + bonuses)`).
-- `LuckMultiplier`: `1 + bonuses`. Odds for ANY tier = `RollMath.probabilities(tier.baseWeights, tier.luckPower x LuckMultiplier, 0.4)`.
-  Every roll, including paid roll packs, uses the selected tier, so `Luck` gives the exact odds of the next roll.
+- `Luck` (number): final luck for the selected tier = `RollMath.composeLuck(LuckService.sources(player))`.
+  Odds of the next roll = `RollMath.currentOdds(selectedTier, Luck)`. Every roll, including paid roll packs, uses
+  the selected tier, so this is exact.
+- `LuckBreakdown` (string): `HttpService:JSONEncode` of `LuckService.sources(player)`, an array of
+  `{ source, kind = "add" | "mult", value }`, `tier` first. Odds for ANY tier (shop panel): replace the `tier` entry's
+  value with that tier's `luckPower`, `RollMath.composeLuck` it, then `RollMath.currentOdds(tier, luck)`.
+- `LuckMultiplier` was removed (it assumed every bonus adds). Use `LuckBreakdown`.
+
+## Odds and rolling
+
+- `RollMath.currentOdds(tier, luck, exponent?)` -> `{ { rarity, rank, p } }` in rank order (rank 0..5), summing to 1;
+  `w_i = baseWeight_i x luck^(0.4 x rank_i)` renormalised. `exponent` defaults to `RollMath.LUCK_EXPONENT`, which a
+  test keeps equal to `Game.LUCK_EXPONENT`. RollService rolls with `RollMath.pickOdds(currentOdds(...), u)`.
+  `RollMath.probabilities` is the low-level helper behind it; new code should call `currentOdds`.
+- Auto-roll interval is a player stat: `Game.ROLL_INTERVAL_BASE` 3.0 s minus `Game.ROLL_INTERVAL_STEP` 0.1 s per
+  Roll Speed level, floored at `Game.ROLL_INTERVAL_MIN` 1.0 s, then divided by the pass speed-up. In Sprint 1 nobody
+  has skills, so everyone rolls every 3.0 s. `tier.rollInterval` is only the stage average for the sell formula.
 
 ## Gameplay notes
 

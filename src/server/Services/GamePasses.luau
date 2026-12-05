@@ -12,7 +12,9 @@ local Signal = require(Shared.Util.Signal)
 
 local MAX_TRIES = 4
 
--- Perk fields that combine by multiplying (start at 1); everything else adds (starts at 0).
+-- Numeric perk fields that combine by multiplying (start at 1); everything else adds (starts at 0).
+-- Luck perks ({ kind, value } tables in Monetization) are not read here: LuckService turns each owned pass's
+-- `luck` perk into its own LuckBreakdown entry.
 local MULTIPLICATIVE: { [string]: boolean } = {
 	moneyMult = true,
 	rollSpeedMult = true,
@@ -110,7 +112,8 @@ function GamePasses.Owns(player: Player, key: string): boolean
 	return passes ~= nil and passes[key] == true
 end
 
--- Combined perk value of all owned passes. Unknown fields add from 0.
+-- Combined numeric perk value of all owned passes ("moneyMult", "rollSpeedMult", "rollsPerTick", "extraSlots",
+-- "extraStorage"). Unknown or non-numeric fields add from 0. Luck: use LuckService.
 function GamePasses.perk(player: Player, field: string): number
 	local multiplicative = MULTIPLICATIVE[field] == true
 	local value = if multiplicative then 1 else 0

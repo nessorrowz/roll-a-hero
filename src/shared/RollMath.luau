@@ -1,22 +1,49 @@
 --!strict
 -- Pure roll and economy math. No requires, no randomness, no Roblox APIs:
 -- the server and the client (odds display) use the same functions, and
--- tests/RollMath.spec.luau loads this file with the plain `luau` CLI.
+-- tests/*.spec.luau load this file with the plain `luau` CLI.
 
 local RollMath = {}
 
--- Luck = luckPower x (1 + sum(bonuses)) x chain.
--- Bonuses are additive fractions (0.25 = +25%): skill, rebirth, weather, relic, potion/ad/product boosts, passes.
--- Chain luck (2x..32x) multiplies a single roll.
-function RollMath.luck(luckPower: number, bonuses: { number }, chain: number?): number
-	local sum = 0
-	for _, bonus in bonuses do
-		sum += bonus
+-- Default exponent of currentOdds. Must equal Config/Game.LUCK_EXPONENT (tests/Odds.spec.luau checks it);
+-- repeated here so RollMath stays require-free and callers may omit the exponent.
+RollMath.LUCK_EXPONENT = 0.4
+
+export type LuckKind = "add" | "mult"
+-- One luck source, as published in the `LuckBreakdown` Player attribute.
+-- "add": earned fraction (0.25 = +25%): rebirth, skill, relic, weather, potion.
+-- "mult": factor: tier roll power, paid passes, Robux luck boost, chain luck.
+export type LuckSource = { source: string, kind: LuckKind, value: number }
+
+-- THE luck formula: product of every "mult" value x (1 + sum of every "add" value).
+-- Paid luck multiplies, earned luck adds:
+--   luck = tierPower x (1 + rebirth + skill + relic + weather + potion) x LuckPass x ExtraLuck x VIP x boost x chain
+function RollMath.composeLuck(sources: { LuckSource }): number
+	local mult, add = 1, 0
+	for _, entry in sources do
+		if entry.kind == "mult" then
+			mult *= entry.value
+		else
+			add += entry.value
+		end
 	end
-	return luckPower * (1 + sum) * (chain or 1)
+	return mult * (1 + add)
+end
+
+-- Shorthand for composeLuck with one "mult" (luckPower), "add" bonuses and an optional chain "mult".
+function RollMath.luck(luckPower: number, bonuses: { number }, chain: number?): number
+	local sources: { LuckSource } = {
+		{ source = "tier", kind = "mult", value = luckPower },
+		{ source = "chain", kind = "mult", value = chain or 1 },
+	}
+	for i, bonus in bonuses do
+		table.insert(sources, { source = "bonus" .. i, kind = "add", value = bonus })
+	end
+	return RollMath.composeLuck(sources)
 end
 
 -- w_i x luck^(exponent x rank_i), renormalised. rank_i = i - 1 (0-based).
+-- Low-level helper behind currentOdds; rolls and odds displays should call currentOdds.
 function RollMath.probabilities(baseWeights: { number }, luck: number, exponent: number): { number }
 	local weights = table.create(#baseWeights, 0)
 	local total = 0
@@ -30,6 +57,38 @@ function RollMath.probabilities(baseWeights: { number }, luck: number, exponent:
 		weights[i] = w / total
 	end
 	return weights
+end
+
+export type OddsEntry = { rarity: string, rank: number, p: number }
+
+-- THE odds function: the roll (RollService) and every odds display call this, nothing else.
+-- w_i = baseWeight_i x luck^(exponent x rank_i), renormalised; rank 0..5 within the tier.
+-- Entries come in rank order (index = rank + 1), p in 0..1, summing to 1.
+-- `exponent` defaults to RollMath.LUCK_EXPONENT (= Game.LUCK_EXPONENT).
+function RollMath.currentOdds(
+	tier: { rarities: { string }, baseWeights: { number } },
+	luck: number,
+	exponent: number?
+): { OddsEntry }
+	assert(#tier.rarities == #tier.baseWeights, "RollMath.currentOdds: rarities and baseWeights differ in length")
+	local probs = RollMath.probabilities(tier.baseWeights, luck, exponent or RollMath.LUCK_EXPONENT)
+	local odds: { OddsEntry } = table.create(#probs)
+	for i, p in probs do
+		odds[i] = { rarity = tier.rarities[i], rank = i - 1, p = p }
+	end
+	return odds
+end
+
+-- Entry of currentOdds output picked by u in [0, 1). Same walk and fallback as pick().
+function RollMath.pickOdds(odds: { OddsEntry }, u: number): OddsEntry
+	local acc = 0
+	for _, entry in odds do
+		acc += entry.p
+		if u < acc then
+			return entry
+		end
+	end
+	return odds[#odds]
 end
 
 -- Index picked by u in [0, 1). Falls back to the last index if rounding leaves u above the sum.
@@ -90,9 +149,11 @@ function RollMath.cardIncome(money: number, level: number, gradeMult: number, mu
 	return money * RollMath.levelMultiplier(level) * gradeMult * mutationMult
 end
 
--- Auto-roll interval after Roll Speed skill (seconds off) and speed passes (divisor), floored.
+-- Auto-roll interval (a player stat, not a tier stat): max(floor, base - reduction) / speedMult.
+-- RollService passes Game.ROLL_INTERVAL_BASE (3.0), Roll Speed level x Game.ROLL_INTERVAL_STEP (0.1),
+-- the pass speed-up and Game.ROLL_INTERVAL_MIN (1.0): the floor applies to the skill, passes divide after it.
 function RollMath.rollInterval(base: number, reduction: number, speedMult: number, floor: number): number
-	return math.max(floor, (base - reduction) / speedMult)
+	return math.max(floor, base - reduction) / speedMult
 end
 
 return RollMath

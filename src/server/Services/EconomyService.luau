@@ -17,6 +17,7 @@ local CardCatalog = require(script.Parent.CardCatalog)
 local DataService = require(script.Parent.DataService)
 local GamePasses = require(script.Parent.GamePasses)
 local InventoryService = require(script.Parent.InventoryService)
+local LuckService = require(script.Parent.LuckService)
 local WeatherService = require(script.Parent.WeatherService)
 
 type Profile = DataService.Profile
@@ -221,6 +222,7 @@ local function onBuyTier(player: Player, tierId: unknown)
 	lastMoneySync[player] = os.clock()
 	moneyDirty[player] = nil
 	DataService.Replicate(player, { "money", "unlockedTiers" })
+	LuckService.refresh(player) -- the selected tier may have become valid
 	DataService.SaveNow(player, "buyTier")
 end
 
@@ -247,6 +249,7 @@ local function onRebirth(player: Player)
 	lastMoneySync[player] = os.clock()
 	moneyDirty[player] = nil
 	DataService.Replicate(player, { "money", "rebirths" })
+	LuckService.refresh(player) -- rebirth luck is a luck source
 	DataService.SaveNow(player, "rebirth")
 end
 

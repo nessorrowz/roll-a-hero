@@ -2,12 +2,11 @@
 -- All card rolls happen here, on the server, with one Random. The client only asks (toggle auto-roll,
 -- pick a tier, reroll a grade) and shows results / odds.
 --
--- Odds disclosure (paid rolls are paid random items): the server publishes two Player attributes,
---   Luck           = luck for the player's selected tier (tier.luckPower x LuckMultiplier)
---   LuckMultiplier = 1 + sum(bonuses), so the client can compute luck for any tier as tier.luckPower x LuckMultiplier,
--- and the client runs the same RollMath.probabilities to show odds.
--- EVERY roll, free or paid, uses the selected tier, so the odds shown from `Luck` are always the odds
--- of the next roll. Do not add a roll path that uses a different tier without disclosing its odds.
+-- Odds disclosure (paid rolls are paid random items): LuckService publishes the `Luck` and `LuckBreakdown`
+-- Player attributes, and every roll here goes through RollMath.currentOdds, the same function the client's
+-- odds panel calls with `Luck`. EVERY roll, free or paid, uses the selected tier (LuckService.selectedTier),
+-- so the odds shown from `Luck` are always the odds of the next roll. Do not add a roll path that uses a
+-- different tier or luck without disclosing its odds.
 
 local Players = game:GetService("Players")
 
@@ -15,7 +14,6 @@ local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Game = require(Shared.Config.Game)
 local Grades = require(Shared.Config.Grades)
 local Rarities = require(Shared.Config.Rarities)
-local Rebirths = require(Shared.Config.Rebirths)
 local Tiers = require(Shared.Config.Tiers)
 local Weather = require(Shared.Config.Weather)
 local RollMath = require(Shared.RollMath)
@@ -26,6 +24,7 @@ local DataService = require(script.Parent.DataService)
 local DataTemplate = require(script.Parent.DataTemplate)
 local GamePasses = require(script.Parent.GamePasses)
 local InventoryService = require(script.Parent.InventoryService)
+local LuckService = require(script.Parent.LuckService)
 local WeatherService = require(script.Parent.WeatherService)
 
 type Profile = DataService.Profile
@@ -45,7 +44,6 @@ local RollService = {}
 
 local MAX_STRING = 100
 local MAX_PAID_ROLLS = 1000 -- sanity cap per GrantPaidRolls call
-local LUCK_EPSILON = 1e-9
 -- Keys a batch of rolls can change.
 local ROLL_KEYS = { "stacks", "stats" }
 local GRADE_KEYS = { "cards", "stacks", "nextCardUid", "gradeRerolls" }
@@ -54,7 +52,6 @@ local rng = Random.new()
 
 -- Per-player state (cleared on leave).
 local accumulator: { [Player]: number } = {} -- seconds banked toward the next auto-roll
-local publishedLuck: { [Player]: number } = {}
 
 -- Grades.list narrowed to RollMath's input type (Luau tables are invariant, so build the list once).
 local gradeWeights: { RollMath.GradeWeight } = {}
@@ -62,77 +59,29 @@ for _, grade in Grades.list do
 	table.insert(gradeWeights, { weight = grade.weight, luckBoosted = grade.luckBoosted })
 end
 
--- Additive luck bonuses: skill, rebirth, weather, relics, timed luck boost, passes.
-local function luckBonuses(player: Player, profile: Profile): { number }
-	local data = profile.data
-	local bonuses: { number } = {
-		(data.skills.LuckPower or 0) * Game.SKILL.LuckPower.perLevel,
-		Rebirths.luckBonus(data.rebirths),
-		0, -- TODO(relics): relic luck bonus once relics exist (data.relics)
-		GamePasses.perk(player, "luckBonus"),
-	}
-	local weather = WeatherService.active()
-	if weather then
-		table.insert(bonuses, weather.luck)
-	end
-	local boost = data.boosts.luck
-	if boost and boost.expires > os.time() then
-		table.insert(bonuses, boost.amount)
-	end
-	return bonuses
-end
-
-local function luckMultiplier(player: Player, profile: Profile): number
-	return RollMath.luck(1, luckBonuses(player, profile))
-end
-
--- The player's selected tier if it is valid and unlocked, else Coal.
-local function selectedTier(profile: Profile): Tiers.Tier
-	local data = profile.data
-	local tier = Tiers.byId[data.selectedTier]
-	if tier and data.unlockedTiers[tier.id] then
-		return tier
-	end
-	return Tiers.list[1]
-end
-
--- Luck for a tier (default: the selected tier). 0 if the player is not loaded.
+-- Luck for a tier (default: the selected tier). 0 if the player is not loaded. Kept for callers of the old API;
+-- the formula lives in LuckService.
 function RollService.ComputeLuck(player: Player, tierId: string?): number
-	local profile = DataService.Get(player)
-	if not profile then
-		return 0
-	end
-	local tier = if tierId then Tiers.byId[tierId] else selectedTier(profile)
-	if not tier then
-		return 0
-	end
-	return RollMath.luck(tier.luckPower, luckBonuses(player, profile))
+	return LuckService.luck(player, tierId)
 end
 
--- Sets the Luck / LuckMultiplier attributes if luck changed.
-local function publishLuck(player: Player)
-	local profile = DataService.Get(player)
-	if not profile then
-		return
-	end
-	local multiplier = luckMultiplier(player, profile)
-	local luck = selectedTier(profile).luckPower * multiplier
-	local previous = publishedLuck[player]
-	if previous == nil or math.abs(previous - luck) > LUCK_EPSILON then
-		publishedLuck[player] = luck
-		player:SetAttribute("Luck", luck)
-		player:SetAttribute("LuckMultiplier", multiplier)
-	end
+-- Auto-roll interval: a player stat (Roll Speed skill level, pass speed-up), never the tier's rollInterval.
+function RollService.Interval(player: Player, profile: Profile): number
+	return RollMath.rollInterval(
+		Game.ROLL_INTERVAL_BASE,
+		(profile.data.skills.RollSpeed or 0) * Game.ROLL_INTERVAL_STEP,
+		GamePasses.perk(player, "rollSpeedMult"),
+		Game.ROLL_INTERVAL_MIN
+	)
 end
 
 -- One roll of `tier` at `luck`, granted to the profile. `allowSave` = false suppresses the rare-pull
 -- SaveNow (paid rolls: PurchaseService saves right after granting).
 local function rollOne(player: Player, profile: Profile, tier: Tiers.Tier, luck: number, allowSave: boolean): RollResult
 	local data = profile.data
-	local probs = RollMath.probabilities(tier.baseWeights, luck, Game.LUCK_EXPONENT)
-	local index = RollMath.pick(probs, rng:NextNumber())
-	local rank = index - 1
-	local rarity = tier.rarities[index]
+	local outcome = RollMath.pickOdds(RollMath.currentOdds(tier, luck, Game.LUCK_EXPONENT), rng:NextNumber())
+	local rank = outcome.rank
+	local rarity = outcome.rarity
 	local pool = CardCatalog.pool(tier.id, rarity) -- never empty: CardCatalog asserts at require time
 	local charId = pool[rng:NextInteger(1, #pool)]
 
@@ -177,7 +126,7 @@ function RollService.RollOnce(player: Player, tierId: string): RollResult?
 	if not profile or not tier or not profile.data.unlockedTiers[tier.id] then
 		return nil
 	end
-	return rollOne(player, profile, tier, RollService.ComputeLuck(player, tier.id), true)
+	return rollOne(player, profile, tier, LuckService.luck(player, tier.id), true)
 end
 
 -- Instant rolls of the player's SELECTED tier for a developer product: the same tier and luck the odds
@@ -190,8 +139,8 @@ function RollService.GrantPaidRolls(player: Player, n: number): { RollResult }
 		return results
 	end
 	local count = math.clamp(math.floor(n), 0, MAX_PAID_ROLLS)
-	local tier = selectedTier(profile)
-	local luck = RollService.ComputeLuck(player, tier.id)
+	local tier = LuckService.selectedTier(profile)
+	local luck = LuckService.luck(player, tier.id)
 	for _ = 1, count do
 		table.insert(results, rollOne(player, profile, tier, luck, false))
 	end
@@ -208,7 +157,6 @@ local function autoRollTick(player: Player, dt: number)
 	if not profile then
 		return
 	end
-	publishLuck(player)
 
 	local data = profile.data
 	if not data.autoRoll then
@@ -216,13 +164,7 @@ local function autoRollTick(player: Player, dt: number)
 		return
 	end
 
-	local tier = selectedTier(profile)
-	local interval = RollMath.rollInterval(
-		tier.rollInterval,
-		(data.skills.RollSpeed or 0) * Game.SKILL.RollSpeed.perLevel,
-		GamePasses.perk(player, "rollSpeedMult"),
-		Game.MIN_ROLL_INTERVAL
-	)
+	local interval = RollService.Interval(player, profile)
 	-- Cap the bank so a lag spike cannot burst out many rolls at once.
 	local banked = math.min((accumulator[player] or 0) + dt, interval * Game.ROLL_ACCUMULATOR_CAP)
 	if banked < interval then
@@ -231,7 +173,8 @@ local function autoRollTick(player: Player, dt: number)
 	end
 
 	local perInterval = math.max(1, math.floor(GamePasses.perk(player, "rollsPerTick")))
-	local luck = RollService.ComputeLuck(player, tier.id)
+	local tier = LuckService.selectedTier(profile)
+	local luck = LuckService.luck(player, tier.id)
 	local results: { RollResult } = {}
 	while banked >= interval do
 		banked -= interval
@@ -274,10 +217,9 @@ local function onSelectTier(player: Player, tierId: unknown)
 		return
 	end
 	profile.data.selectedTier = tierId
-	-- Do not carry time banked at another tier's interval.
-	accumulator[player] = 0
+	-- The interval is a player stat, so banked time carries over to the new tier.
 	DataService.Replicate(player, { "selectedTier" })
-	publishLuck(player)
+	LuckService.refresh(player)
 end
 
 -- (uidOrStackKey) -> (ok, gradeIdOrError, uid?)
@@ -325,23 +267,10 @@ function RollService.Start()
 	Remotes.event("ToggleAutoRoll").OnServerEvent:Connect(onToggleAutoRoll)
 	Remotes.event("SelectTier").OnServerEvent:Connect(onSelectTier)
 	Remotes.func("RerollGrade").OnServerInvoke = onRerollGrade
-
-	-- Luck depends on weather and passes too; republish when they change.
-	DataService.Loaded:Connect(function(player)
-		publishLuck(player)
-	end)
-	WeatherService.Changed:Connect(function()
-		for _, player in Players:GetPlayers() do
-			publishLuck(player)
-		end
-	end)
-	GamePasses.Changed:Connect(function(player)
-		publishLuck(player)
-	end)
+	-- Luck and its republishing (load, weather, passes, boosts) live in LuckService, started by Main.
 
 	Players.PlayerRemoving:Connect(function(player)
 		accumulator[player] = nil
-		publishedLuck[player] = nil
 	end)
 
 	task.spawn(function()
