@@ -185,6 +185,23 @@ test("scaleLuck keeps every non-tier source", function()
 	near(OddsFormat.scaleLuck(1.3, 0, 1.8), 1.3, 1e-12)
 end)
 
+test("formatEachCard", function()
+	eq(OddsFormat.formatEachCard(0.0062, 5), "each of these 5 cards 0.12%")
+	eq(OddsFormat.formatEachCard(0.0062, 1), "this 1 card 0.62%")
+	eq(OddsFormat.formatEachCard(0.0062, 0), "")
+end)
+
+test("retargetTier swaps the tier multiplier only", function()
+	local out, found = OddsFormat.retargetTier(SOURCES, 1.3)
+	check(found, "found")
+	eq(out[1].value, 1.3)
+	eq(out[4].value, 1.5)
+	eq(SOURCES[1].value, 1.2) -- caller's table untouched
+	near(OddsFormat.luckTotal(out), OddsFormat.scaleLuck(1.3, 1.2, OddsFormat.luckTotal(SOURCES)), 1e-12)
+	local _, none = OddsFormat.retargetTier({ { source = "rebirth", kind = "add", value = 0.3 } }, 1.3)
+	check(not none, "no tier entry")
+end)
+
 test("parseSources validates the decoded attribute", function()
 	local ok = OddsFormat.parseSources({ { source = "tier", kind = "mult", value = 1.2 } })
 	check(ok ~= nil and #ok == 1, "valid")

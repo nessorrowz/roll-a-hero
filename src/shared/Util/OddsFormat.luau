@@ -123,17 +123,22 @@ function OddsFormat.perCard(p: number, n: number): number
 	return if n > 0 then p / n else 0
 end
 
--- "Mythic 0.62%: each of these 5 cards 0.12%" (n = 1: "Mythic 0.62%: this 1 card 0.62%").
-function OddsFormat.formatRarityLine(rarity: string, p: number, n: number): string
-	local head = rarity .. " " .. OddsFormat.formatPercent(p)
+-- "each of these 5 cards 0.12%" / "this 1 card 0.62%"; "" when n <= 0.
+function OddsFormat.formatEachCard(p: number, n: number): string
 	if n <= 0 then
-		return head
+		return ""
 	end
 	local each = OddsFormat.formatPercent(OddsFormat.perCard(p, n))
 	if n == 1 then
-		return head .. ": this 1 card " .. each
+		return "this 1 card " .. each
 	end
-	return string.format("%s: each of these %d cards %s", head, n, each)
+	return string.format("each of these %d cards %s", n, each)
+end
+
+-- "Mythic 0.62%: each of these 5 cards 0.12%" (n = 1: "Mythic 0.62%: this 1 card 0.62%").
+function OddsFormat.formatRarityLine(rarity: string, p: number, n: number): string
+	local head = rarity .. " " .. OddsFormat.formatPercent(p)
+	return if n > 0 then head .. ": " .. OddsFormat.formatEachCard(p, n) else head
 end
 
 -- Sum of the displayed percentages (rarity level).
@@ -237,6 +242,23 @@ function OddsFormat.scaleLuck(tierLuckPower: number, selectedLuckPower: number, 
 		return tierLuckPower
 	end
 	return tierLuckPower * selectedLuck / selectedLuckPower
+end
+
+-- Breakdown for a tier that is not the selected one: a copy of `sources` whose tier entry (kind "mult", source id
+-- containing "tier", any case) carries `tierLuckPower`. The second result is false when no tier entry was found
+-- (the copy is then unchanged).
+function OddsFormat.retargetTier(sources: { LuckSource }, tierLuckPower: number): ({ LuckSource }, boolean)
+	local out: { LuckSource } = {}
+	local found = false
+	for _, source in sources do
+		if not found and source.kind == "mult" and string.find(string.lower(source.source), "tier", 1, true) then
+			found = true
+			table.insert(out, { source = source.source, kind = source.kind, value = tierLuckPower })
+		else
+			table.insert(out, source)
+		end
+	end
+	return out, found
 end
 
 -- Validates a decoded `LuckBreakdown` value. Returns nil if it is not an array of well-formed sources.
