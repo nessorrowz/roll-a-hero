@@ -20,7 +20,7 @@ function Rebirths.moneyMultiplier(rebirths: number): number
 	return 1 + Rebirths.MONEY_PER_REBIRTH * rebirths
 end
 
--- additive luck bonus (feeds RollMath.luck bonuses)
+-- additive luck bonus (LuckService "rebirth" add source)
 function Rebirths.luckBonus(rebirths: number): number
 	return Rebirths.LUCK_PER_REBIRTH * rebirths
 end

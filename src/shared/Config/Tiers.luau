@@ -15,7 +15,7 @@ export type Tier = {
 	order: number,
 	luckPower: number,
 	price: number, -- coins; 0 = free / unlocked by default
-	rollInterval: number, -- seconds between auto-rolls before perks
+	rollInterval: number, -- sheet stage-average seconds (sell formula only); the roll loop uses RollService.Interval
 	rarities: { string }, -- 6 entries, rank 0..5
 	baseWeights: { number }, -- 6 entries, percent, same order as rarities
 }

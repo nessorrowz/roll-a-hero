@@ -59,8 +59,10 @@ local cardsByTier: { [string]: { [string]: { string } } }? = nil
 
 -- Names of the cards that roll at `rarity` in `tierId`, sorted by id (all equally likely within the rarity).
 local function cardNames(tierId: string, rarity: string): { string }
-	local byTier = cardsByTier
-	if not byTier then
+	local byTier: { [string]: { [string]: { string } } }
+	if cardsByTier then
+		byTier = cardsByTier
+	else
 		local built: { [string]: { [string]: { string } } } = {}
 		local sorted = table.clone(Characters)
 		table.sort(sorted, function(a: Characters.Character, b: Characters.Character): boolean

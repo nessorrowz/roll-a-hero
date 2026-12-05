@@ -201,8 +201,9 @@ Game pass ownership is cached per session and never saved.
 4. **Locale formatting: clean in the current sheet** (0 cells repaired). The repair stays in the script and
    prints every cell it changes.
 5. **`*` and `**` after some character names.** Meaning unknown; exported as `flag`.
-6. **Monetization.** Perk sizes (VIP, luck pass, fast rolls, multi-roll) and all game pass / product ids in
-   `Config/Monetization.luau` are placeholders. Id 0 = not created yet, skipped by the code.
+6. **Monetization.** Luck sizes are decided (Luck Pass x1.5, Extra Luck x3, VIP x1.2 luck and money); 2x Cash,
+   Roll Speed, Double Roll and the timed boosts are drafts. All ids in `Config/Monetization.luau` (per
+   environment: test / live) are 0 = not created yet, hidden and skipped by the code.
 7. **Prices +7%.** Decided Dec 5 but not in the sheet yet (it still has Bronze 244K ... Obsidian 34.4B, rebirth 15
    at 114B). The export's spot checks accept either set and print which one the sheet has.
 8. **Comix mutation.** WEATHER & MUTATION says ATK and HP x1.15; the RAID ENEMYS STATS buff table says x1.1. The
