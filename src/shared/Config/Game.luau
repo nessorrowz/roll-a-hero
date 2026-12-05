@@ -2,12 +2,18 @@
 -- General game constants. Values marked (sheet) come from the balancing sheet.
 
 local HOUR = 3600
+-- Auto-roll interval is a PLAYER stat (ana, Dec 5): max(MIN, BASE - STEP x Roll Speed level) / pass speed-up.
+-- Tier `rollInterval` values (sheet: ROLL SHOP) are stage averages for the sell formula only.
+local ROLL_INTERVAL_STEP = 0.1
 
 return table.freeze({
 	MAX_PLAYERS = 8,
 
 	-- rolling
-	LUCK_EXPONENT = 0.4, -- (sheet: ROLL SHOP) weight x Luck^(0.4 x rank)
+	LUCK_EXPONENT = 0.4, -- (sheet: ROLL SHOP) weight x Luck^(0.4 x rank); must equal RollMath.LUCK_EXPONENT
+	ROLL_INTERVAL_BASE = 3.0, -- seconds, Roll Speed level 0, no pass
+	ROLL_INTERVAL_STEP = ROLL_INTERVAL_STEP, -- seconds off per Roll Speed level
+	ROLL_INTERVAL_MIN = 1.0, -- floor of BASE - STEP x level (reached at level 20); pass speed-ups divide after it
 	ROLL_TICK = 0.25, -- auto-roll server loop period, seconds
 	ROLL_ACCUMULATOR_CAP = 2, -- max intervals banked, so lag cannot burst
 	CHAIN_LUCK_STEPS = { 2, 4, 8, 16, 32 }, -- (PRD) "if time allows"; not wired yet
@@ -27,7 +33,7 @@ return table.freeze({
 	-- skills (sheet: SKILL TREE). Only the effects the backend needs right now.
 	SKILL = {
 		LuckPower = { max = 20, perLevel = 0.05 }, -- +5% luck per level (additive bonus)
-		RollSpeed = { max = 20, perLevel = 0.1 }, -- -0.1 s interval per level
+		RollSpeed = { max = 20, perLevel = ROLL_INTERVAL_STEP }, -- -0.1 s interval per level
 		MoneyObtainment = { max = 20, perLevel = 0.05 }, -- +5% base money per level
 		CharacterStorage = { max = 10, perLevel = 25 },
 		GradeObtainment = { max = 3, perLevel = 1 },
