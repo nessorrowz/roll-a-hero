@@ -1,7 +1,10 @@
 --!strict
 -- Minimal debug client (no UI art yet). Everything it shows comes from the server; it only sends requests.
 --
--- Keybinds:  R = toggle auto-roll   T = cycle selected tier (unlocked only)   B = buy the next tier
+-- Keybinds (Studio or DEV_USER_IDS only):  R = toggle auto-roll   T = cycle selected tier (unlocked only)
+--                                          B = buy the next tier
+-- Everyone gets a temporary "Odds" button (bottom left) that opens UI/OddsPanel for the selected tier, until the
+-- roll HUD (2b) replaces it. It stays visible outside Studio: showing odds before spending is a policy requirement.
 --
 -- It also proves the odds disclosure for paid rolls works: whenever the server-published `Luck` attribute or the
 -- selected tier changes, it recomputes the odds with the same RollMath the server rolls with and prints them.
@@ -9,6 +12,7 @@
 local ContextActionService = game:GetService("ContextActionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = Shared:WaitForChild("Config")
@@ -16,8 +20,18 @@ local RollMath = require(Shared:WaitForChild("RollMath"))
 local Tiers = require(Config:WaitForChild("Tiers"))
 local Game = require(Config:WaitForChild("Game"))
 
+local UI = script.Parent:WaitForChild("UI")
+local Theme = require(UI:WaitForChild("Theme"))
+local Components = require(UI:WaitForChild("Components"))
+local OddsPanel = require(UI:WaitForChild("OddsPanel"))
+
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local player = Players.LocalPlayer
+
+-- UserIds that get the debug keybinds outside Studio. Client-side convenience only: every request they send is
+-- still validated by the server like anyone else's.
+local DEV_USER_IDS: { [number]: true } = {}
+local IS_DEV = RunService:IsStudio() or DEV_USER_IDS[player.UserId] == true
 
 local function remote(name: string): RemoteEvent
 	return Remotes:WaitForChild(name) :: RemoteEvent
@@ -101,6 +115,7 @@ remote("DataSync").OnClientEvent:Connect(function(payload: { [string]: any })
 	local money = if type(mirror.money) == "number" then abbreviate(mirror.money) else "?"
 	print(string.format("[Data] synced %s (money %s)", table.concat(keys, ", "), money))
 	if tierChanged then
+		OddsPanel.setSelectedTier(selectedTier().id)
 		printOdds()
 	end
 end)
@@ -133,6 +148,7 @@ remote("OfflineEarnings").OnClientEvent:Connect(function(coins: number, elapsed:
 end)
 
 remote("WeatherChanged").OnClientEvent:Connect(function(weatherId: string?, endsAt: number?)
+	OddsPanel.setWeather(if type(weatherId) == "string" then weatherId else nil, endsAt)
 	if weatherId then
 		local left = if endsAt then formatDuration(math.max(0, endsAt - os.time())) else "?"
 		print(string.format("[Weather] %s is active (%s left)", weatherId, left))
@@ -195,9 +211,38 @@ local function onBuyNextTier(_: string, state: Enum.UserInputState): Enum.Contex
 	return Enum.ContextActionResult.Sink
 end
 
-ContextActionService:BindAction("DebugToggleAutoRoll", onToggleAutoRoll, false, Enum.KeyCode.R)
-ContextActionService:BindAction("DebugCycleTier", onCycleTier, false, Enum.KeyCode.T)
-ContextActionService:BindAction("DebugBuyNextTier", onBuyNextTier, false, Enum.KeyCode.B)
+if IS_DEV then
+	ContextActionService:BindAction("DebugToggleAutoRoll", onToggleAutoRoll, false, Enum.KeyCode.R)
+	ContextActionService:BindAction("DebugCycleTier", onCycleTier, false, Enum.KeyCode.T)
+	ContextActionService:BindAction("DebugBuyNextTier", onBuyNextTier, false, Enum.KeyCode.B)
+end
+
+-- temporary "Odds" button (replaced by the roll HUD's odds button in 2b) ------------------------------------------
+
+do
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "TempOddsButton"
+	gui.ResetOnSpawn = false
+	gui.DisplayOrder = Theme.displayOrder.hud
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	local button = Components.button("Odds", "Odds", Theme.colors.button, Theme.sizes.oddsButton, gui)
+	button.AnchorPoint = Vector2.new(0, 1)
+	button.Position = UDim2.new(0, Theme.sizes.padding, 1, -Theme.sizes.padding)
+	Components.bindScale(button)
+	button.Activated:Connect(function()
+		local tierId = selectedTier().id
+		if OddsPanel.openTier() == tierId then
+			OddsPanel.close()
+		else
+			OddsPanel.open(tierId)
+		end
+	end)
+	gui.Parent = player:WaitForChild("PlayerGui")
+end
 
 printOdds() -- initial odds (Coal at luck 1 until the server publishes Luck and the first DataSync arrives)
-print("[Client] debug client ready: R = auto-roll, T = cycle tier, B = buy next tier")
+print(
+	if IS_DEV
+		then "[Client] debug client ready: R = auto-roll, T = cycle tier, B = buy next tier, Odds button"
+		else "[Client] client ready: Odds button"
+)
