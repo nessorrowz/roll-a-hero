@@ -35,6 +35,9 @@ This repo is the Luau backend plus a minimal debug client. Rojo 7 project, tools
    ```
    Rokit is optional. The four tools are ordinary release binaries; install them yourself and put them on
    `PATH` if you prefer (`stylua`, `selene`, `rojo`, `luau`). Only these four are used.
+
+   **Run the hook setup once after cloning** (see "Pre-push hook" below): `sh scripts/setup-hooks.sh`
+   (macOS/Linux/Git Bash) or `powershell -ExecutionPolicy Bypass -File scripts/setup-hooks.ps1` (Windows).
 3. Install the Rojo plugin in Studio (`rojo plugin install`, or from the Creator Store).
 4. Serve the project and connect from the plugin:
    ```sh
@@ -85,19 +88,31 @@ without the sheet, which is not in git).
 The Studio checks (100k-roll distribution, rejoin persistence, server-hop lock, BindToClose, failed save during a
 purchase) are step by step in [`tests/studio/README.md`](tests/studio/README.md).
 
-### TODO (not built yet): pre-push hook
+### Pre-push hook
 
-Nothing verifies the four commands above except you running them. The intended cheap safety net, which
-replaces the removed CI without any third-party action, is a checked-in `.git/hooks/pre-push` that runs
-`stylua --check`, `selene`, the luau tests and the rojo build, and blocks the push on failure.
+`.githooks/pre-push` (tracked, POSIX sh, so it runs under Git for Windows and on macOS/Linux) runs the checks
+above before every `git push` and **blocks the push** if any fail. It replaces CI. It runs, in order:
 
-Decisions still open when we do it:
+1. `stylua --check src tests`
+2. `selene src tests` (warnings count as failures)
+3. `luau` on **every** `tests/*.spec.luau` (new spec files are picked up automatically; a spec fails by exiting
+   non-zero, e.g. ending with `error(...)` when any test failed, as `RollMath.spec.luau` does)
+4. `rojo build default.project.json` into a throwaway file under `.git/`
 
-- Ship it as a tracked file plus `git config core.hooksPath .githooks` so it survives a fresh clone
-  (`.git/hooks` is not committed), or as a one-line `setup.sh` the team runs once.
-- Whether a red hook should be a hard block or a warn only. A hard block needs an escape hatch
-  (`git push --no-verify`) documented next to it, or it will be bypassed angrily and silently.
-- Whether to include `rojo build` (slowest step, ~1s) or keep the hook to stylua/selene/luau for speed.
+It adds `~/.rokit/bin` to `PATH` itself. On success it prints one `ok` line per step (about 1 s); on failure it
+prints the failing step's output, lists the failed steps and exits 1.
+
+**One-time setup per clone** (points `core.hooksPath` at `.githooks`, since `.git/hooks` is not committed):
+
+```sh
+sh scripts/setup-hooks.sh                                      # macOS / Linux / Git Bash
+powershell -ExecutionPolicy Bypass -File scripts/setup-hooks.ps1   # Windows PowerShell
+```
+
+Run the hook by hand any time with `sh .githooks/pre-push`.
+
+**Escape hatch:** `git push --no-verify` skips the hook for that one push. Use it for emergencies only, and fix
+the red step right after.
 
 ## Layout
 
