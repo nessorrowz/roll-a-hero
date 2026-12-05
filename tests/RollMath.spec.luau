@@ -40,9 +40,23 @@ end
 -- Coal base weights from Config/Tiers.luau (kept inline so the spec has no Roblox deps)
 local COAL = { 57.7, 25.9, 9.8, 3.8, 2.2, 0.58 }
 local OBSIDIAN = { 39.1, 29.6, 18.9, 12.2, 0.14, 0.03 }
--- Grade weights come straight from Config/Grades.luau (pure data, no Roblox deps), so this spec
--- checks the shipped config. TODO(TECH-04): Grades becomes generated data; keep these expectations.
-local GRADES = require("../src/shared/Config/Grades").list
+-- Grade weights and the Grade Luck targets come from the generated sheet data (pure, no Roblox deps), built the
+-- same way as the Config/Grades.luau wrapper (which uses script.Parent, so plain luau cannot load it).
+local GeneratedGrades = require("../src/shared/Config/Generated/Grades")
+local SkillTree = require("../src/shared/Config/Generated/SkillTree")
+local gradeLuckTargets: { string } = {}
+for _, skill in SkillTree.skills do
+	if skill.id == "GradeLuck" then
+		gradeLuckTargets = skill.targets
+	end
+end
+local GRADES = {}
+for _, row in GeneratedGrades.grades do
+	table.insert(
+		GRADES,
+		{ id = row.id, weight = row.weight, luckBoosted = table.find(gradeLuckTargets, row.id) ~= nil }
+	)
+end
 
 print("RollMath")
 

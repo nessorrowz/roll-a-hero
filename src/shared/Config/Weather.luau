@@ -1,7 +1,11 @@
 --!strict
--- Weathers and their mutations (sheets: WEATHER & MUTATION, EXCLUSIVE DOOMSDAY).
+-- Weathers and their mutations (sheets: WEATHER & MUTATION, EXCLUSIVE DOOMSDAY -> Generated/Weather.luau).
 -- One mutation per card, permanent, only rollable during its own weather.
 -- Weather and potions never apply to offline income.
+-- Thin wrapper: numbers come from the generated table. This file only adds what the sheet does not hold: the
+-- mutation ids stored on saved cards (never change one: saved cards would lose their mutation).
+
+local Generated = require(script.Parent.Generated.Weather)
 
 export type Mutation = {
 	id: string,
@@ -21,64 +25,39 @@ export type Weather = {
 	mutationChance: number, -- at per-tier rank 0, before MUTATION_RANK_MULT
 }
 
-local list: { Weather } = {
-	{
-		id = "Aurora",
-		rarity = "Common",
-		perDay = 4,
-		duration = 30 * 60,
-		luck = 0.25,
-		baseMoney = 0.20,
-		mutation = { id = "Aurora", money = 1.5, attack = 1, hp = 1 },
-		mutationChance = 0.05,
-	},
-	{
-		id = "Comix",
-		rarity = "Common",
-		perDay = 4,
-		duration = 30 * 60,
-		luck = 0.20,
-		baseMoney = 0,
-		mutation = { id = "Comix", money = 1.3, attack = 1.15, hp = 1.15 },
-		mutationChance = 0.05,
-	},
-	{
-		id = "Eclipse",
-		rarity = "Uncommon",
-		perDay = 2,
-		duration = 30 * 60,
-		luck = 0.50,
-		baseMoney = 0,
-		mutation = { id = "Eclipse", money = 1, attack = 1.4, hp = 1.4 },
-		mutationChance = 0.03,
-	},
-	{
-		id = "BloodMoon",
-		rarity = "Uncommon",
-		perDay = 2,
-		duration = 30 * 60,
-		luck = 0.50,
-		baseMoney = 0,
-		mutation = { id = "BloodMoon", money = 1, attack = 1.75, hp = 0.85 },
-		mutationChance = 0.03,
-	},
-	{
-		id = "Doomsday",
-		rarity = "Rare",
-		perDay = 2,
-		duration = 60 * 60,
-		luck = 0.80,
-		baseMoney = 0,
-		mutation = { id = "Doomed", money = 1.8, attack = 1.8, hp = 1.8 },
-		mutationChance = 0.01,
-	},
+-- weather id (sheet name without spaces) -> mutation id saved on cards (card.m)
+local MUTATION_IDS: { [string]: string } = {
+	Aurora = "Aurora",
+	Comix = "Comix",
+	Eclipse = "Eclipse",
+	BloodMoon = "BloodMoon",
+	Doomsday = "Doomed",
 }
 
+local list: { Weather } = {}
 local byId: { [string]: Weather } = {}
 local mutations: { [string]: Mutation } = {}
-for _, weather in list do
+for _, row in Generated.weathers do
+	local mutationId = MUTATION_IDS[row.id]
+	assert(mutationId, "Weather: no mutation id for sheet weather " .. row.id .. " (add it to MUTATION_IDS)")
+	local weather: Weather = {
+		id = row.id,
+		rarity = row.rarity,
+		perDay = row.perDay,
+		duration = row.duration,
+		luck = row.luck,
+		baseMoney = row.baseMoney,
+		mutation = {
+			id = mutationId,
+			money = row.mutation.money,
+			attack = row.mutation.attack,
+			hp = row.mutation.hp,
+		},
+		mutationChance = row.mutationChance,
+	}
+	table.insert(list, weather)
 	byId[weather.id] = weather
-	mutations[weather.mutation.id] = weather.mutation
+	mutations[mutationId] = weather.mutation
 end
 
 return {
@@ -86,10 +65,10 @@ return {
 	byId = byId,
 	mutations = mutations, -- by mutation id ("Doomed", "Aurora", ...)
 	-- mutation chance multiplier by per-tier rank 0..5
-	MUTATION_RANK_MULT = { 1.0, 0.8, 0.6, 0.4, 0.2, 0.1 } :: { number },
-	DOOMED = "Doomed",
+	MUTATION_RANK_MULT = Generated.mutationRankMult :: { number },
+	DOOMED = MUTATION_IDS.Doomsday,
 	NONE = "", -- mutation id used in stack keys when a card has no mutation
 	-- schedule (WeatherService, later)
-	SLOT_HOURS = 2,
-	DOOMSDAY_WARNING = 5 * 60,
+	SLOT_HOURS = Generated.schedule.slotHours,
+	DOOMSDAY_WARNING = Generated.schedule.doomsdayWarning,
 }

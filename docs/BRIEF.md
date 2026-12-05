@@ -193,6 +193,15 @@ Deviations from the plan above, all deliberate:
   a typo and corrected to `2.2%`, so Coal is `57.7 / 25.9 / 9.8 / 3.8 / 2.2 / 0.58`.
 - **No CI.** The GitHub Actions workflow was removed on purpose; checks (stylua, selene, luau tests,
   rojo build) are run locally before pushing. Nothing enforces them on the remote, so run them yourself.
+- **TECH-04: every tab is exported** (Dec 2026). `tools/export_balancing.py` writes one module per tab into
+  `Config/Generated/`; `Tiers`, `Rebirths`, `Weather` and `Grades` became thin wrappers with unchanged public
+  shapes, and `Config/Economy` was added for selling (`sellIncomeShare = 0.05`, `sellSeconds` per tier derived from
+  ROLL SHOP + STATS). Tables are located by header text, text cells go through strict parsers, villain and
+  LIMITED cards get opaque ids (`v001`..., `l001`, `tools/card_ids.json`), console output is redacted and a name
+  guard scans every generated file. Mutation ids stay hand-written in `Config/Weather` because saved cards store
+  them. Analysis-only tables are not exported: MUTATED CARDS PER WEATHER WINDOW, WEATHER EFFECT ON PROGRESS, the
+  RAID ENEMYS team/margin studies, the Doomsday SAFETY CHECK, RAID DROPS' copy of the grade supply table (GRADES
+  has it) and REBIRTH's player-type table.
 - **Not yet built** (see `README.md` scope notes): the game world, UI, auto-battle, the upgrade/skill
   tree, the weather schedule, leaderboards and analytics. The backend services above are complete.
 - **Luck and odds (Sprint 1, sections 3 and 9).** Luck now lives in `LuckService` as `{ source, kind, value }`

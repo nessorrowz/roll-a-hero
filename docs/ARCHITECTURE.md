@@ -18,8 +18,8 @@ This file pins down the module APIs so each service can be built and reviewed on
 
 ```
 src/shared  -> ReplicatedStorage.Shared
-  Config/{Rarities,Tiers,Roles,Rebirths,Weather,Grades,Game,Monetization}.luau
-  Config/Generated/Characters.luau     (tools/export_balancing.py, never hand-edited)
+  Config/{Rarities,Tiers,Roles,Rebirths,Weather,Grades,Economy,Game,Monetization}.luau
+  Config/Generated/*.luau              (tools/export_balancing.py, one per sheet tab, never hand-edited)
   RollMath.luau                         (pure; no require): currentOdds, composeLuck, rollInterval, ...
   Util/Signal.luau
   Util/OddsFormat.luau                  (pure; no require; odds/luck text for the UI)
@@ -35,7 +35,7 @@ src/client  -> StarterPlayer.StarterPlayerScripts.Client
   Main.client.luau
   UI/{Theme,Components,OddsPanel}.luau
 tests/*.spec.luau          (luau CLI, all run by the pre-push hook)
-  RollMath, Odds (currentOdds, 200k seeded pick, composeLuck, roll interval), OddsFormat, Characters
+  RollMath, Odds (currentOdds, 200k seeded pick, composeLuck, roll interval), OddsFormat, Characters, Generated
 tests/studio/*.server.luau (synced only by dev.project.json)
 ```
 
@@ -55,6 +55,28 @@ EconomyService   <- DataService, WeatherService, GamePasses, InventoryService, C
 RollService      <- DataService, CardCatalog, InventoryService, WeatherService, GamePasses, LuckService
 PurchaseService  <- DataService, RollService, GamePasses, LuckService
 ```
+
+## Generated config and wrappers
+
+`tools/export_balancing.py` writes one `--!strict`, deep-frozen module per sheet tab into `Config/Generated/`
+(Characters, RollShop, Rebirth, Weather, Grades, Upgrades, SkillTree, Raids, Relics, Potions, Villains). Each
+exports its types (`RollShop.Tier`, `Raids.Stage`, `Villains.Villain`, ...). They have no requires, so the luau CLI
+can load them (`tests/Generated.spec.luau`).
+
+Services keep reading the hand-written wrappers, whose public shape did not change:
+
+| Wrapper | Reads | Adds (not in the sheet) |
+|---|---|---|
+| `Tiers` (`list`, `byId`, `TOP_RANK`, `rankOf`) | `Generated.RollShop.tiers` | `TOP_RANK` |
+| `Rebirths` (`MAX`, `MONEY_PER_REBIRTH`, `LUCK_PER_REBIRTH`, `BASE_SLOTS`, `costs`, `slotUnlocks`, functions) | `Generated.Rebirth` | the functions |
+| `Weather` (`list`, `byId`, `mutations`, `MUTATION_RANK_MULT`, `DOOMED`, `NONE`, `SLOT_HOURS`, `DOOMSDAY_WARNING`) | `Generated.Weather` | mutation ids saved on cards (`Doomed`, `BloodMoon`, ...) |
+| `Grades` (`list`, `byId`, `LUCK_PER_LEVEL`, `MAX_LUCK_LEVEL`, `UNGRADED_INCOME`) | `Generated.Grades`, `Generated.SkillTree` (Grade Luck) | `luckBoosted` from the Grade Luck targets |
+| `Economy` (`sellIncomeShare`, `sellSeconds`, `sellPrice(cardIncome, tierId)`) | `Generated.RollShop` (`sellSeconds` per tier) | `sellIncomeShare = 0.05` (the export reads it) |
+
+Data the sheet has but no service reads yet (raids, relics, potions, villain cards, card upgrades, the rest of the
+skill tree) is only in the generated modules; require them directly when those systems are built.
+`Game.OFFLINE_*` and `Game.SKILL` still hold hand-typed copies of `Generated.Rebirth.offline` and
+`Generated.SkillTree`; move them to the generated data when those files are next touched.
 
 ## Save shape
 

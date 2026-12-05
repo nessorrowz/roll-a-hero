@@ -1,10 +1,14 @@
 --!strict
--- Roll tiers (sheet: ROLL SHOP). A tier's roll only gives that tier's cards.
+-- Roll tiers (sheet: ROLL SHOP, exported to Generated/RollShop.luau). A tier's roll only gives that tier's cards.
 -- `rarities[rank + 1]` is the rarity at per-tier rank 0..5 (rank 5 = top rarity of the tier).
+-- Thin wrapper: every number comes from the generated table. Change the sheet and re-run
+-- tools/export_balancing.py; never edit numbers here.
 --
--- TODO(base weights): the sheet only lists odds at each stage's AVERAGE luck, not at Luck = 1.
--- These are used as base weights until Binar/Andra add a Luck = 1 column.
--- Coal odds corrected 2026-11-29: the sheet's Coal Legendary 4.9% (above Epic 3.7%) was a confirmed typo.
+-- TODO(base weights): the sheet lists odds at each stage's AVERAGE luck, not at Luck = 1. Until the ROLL SHOP odds
+-- table gets an "Assumed luck" column (the export then back-solves Luck-1 weights), the odds are the base weights.
+-- `rollInterval` is the sheet's stage-average interval (used for sellSeconds), not necessarily the roll loop's.
+
+local RollShop = require(script.Parent.Generated.RollShop)
 
 export type Tier = {
 	id: string,
@@ -16,88 +20,20 @@ export type Tier = {
 	baseWeights: { number }, -- 6 entries, percent, same order as rarities
 }
 
-local LOW = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic" }
-local SILVER = { "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Celestial" }
-local PLAT = { "Rare", "Epic", "Legendary", "Mythic", "Celestial", "Cosmic" }
-local DIA = { "Epic", "Legendary", "Mythic", "Celestial", "Cosmic", "Exotic" }
-
-local list: { Tier } = {
-	{
-		id = "Coal",
-		order = 1,
-		luckPower = 1.0,
-		price = 0,
-		rollInterval = 2.9,
-		rarities = LOW,
-		baseWeights = { 57.7, 25.9, 9.8, 3.8, 2.2, 0.58 },
-	},
-	{
-		id = "Bronze",
-		order = 2,
-		luckPower = 1.1,
-		price = 244_000,
-		rollInterval = 2.6,
-		rarities = LOW,
-		baseWeights = { 54.0, 26.6, 11.0, 4.6, 3.4, 0.43 },
-	},
-	{
-		id = "Silver",
-		order = 3,
-		luckPower = 1.2,
-		price = 1_720_000,
-		rollInterval = 2.4,
-		rarities = SILVER,
-		baseWeights = { 52.0, 27.8, 12.5, 5.7, 1.8, 0.25 },
-	},
-	{
-		id = "Gold",
-		order = 4,
-		luckPower = 1.3,
-		price = 24_100_000,
-		rollInterval = 2.1,
-		rarities = SILVER,
-		baseWeights = { 49.6, 28.6, 13.9, 6.8, 0.93, 0.14 },
-	},
-	{
-		id = "Platinum",
-		order = 5,
-		luckPower = 1.4,
-		price = 139_000_000,
-		rollInterval = 1.8,
-		rarities = PLAT,
-		baseWeights = { 47.1, 29.1, 15.2, 8.0, 0.58, 0.09 },
-	},
-	{
-		id = "Emerald",
-		order = 6,
-		luckPower = 1.5,
-		price = 1_120_000_000,
-		rollInterval = 1.6,
-		rarities = PLAT,
-		baseWeights = { 44.6, 29.4, 16.4, 9.2, 0.36, 0.06 },
-	},
-	{
-		id = "Diamond",
-		order = 7,
-		luckPower = 1.6,
-		price = 5_290_000_000,
-		rollInterval = 1.3,
-		rarities = DIA,
-		baseWeights = { 42.2, 29.6, 17.5, 10.4, 0.22, 0.04 },
-	},
-	{
-		id = "Obsidian",
-		order = 8,
-		luckPower = 1.8,
-		price = 34_400_000_000,
-		rollInterval = 1.1,
-		rarities = DIA,
-		baseWeights = { 39.1, 29.6, 18.9, 12.2, 0.14, 0.03 },
-	},
-}
-
+local list: { Tier } = {}
 local byId: { [string]: Tier } = {}
-for _, tier in list do
+for _, row in RollShop.tiers do
+	assert(#row.rarities == 6 and #row.baseWeights == 6, "Tiers: every tier needs 6 rarities and 6 weights")
+	local tier: Tier = {
+		id = row.id,
+		order = row.order,
+		luckPower = row.luckPower,
+		price = row.price,
+		rollInterval = row.rollInterval,
+		rarities = row.rarities,
+		baseWeights = row.baseWeights,
+	}
+	table.insert(list, tier)
 	byId[tier.id] = tier
 end
 
