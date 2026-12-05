@@ -1,7 +1,7 @@
 # Studio acceptance checks
 
 Manual checks from section 5 of the brief ([`docs/BRIEF.md`](../../docs/BRIEF.md)). The automated one
-(`luau tests/RollMath.spec.luau`) runs locally. Everything below needs Roblox Studio.
+(`luau tests/RollMath.spec.luau`, `luau tests/Odds.spec.luau`) runs locally. Everything below needs Roblox Studio.
 
 The scripts in this folder sync **only** with the dev project:
 
@@ -13,7 +13,8 @@ They land in `ServerScriptService.DevTests`. `default.project.json` (what gets p
 
 | Script | What it does |
 | --- | --- |
-| `DevCommands.server.luau` | Studio-only `_G.Dev` helpers: `setWeather`, `giveMoney`, `forceSaveFail`, `saveNow`, `receipts`. It does nothing outside Studio. |
+| `DevCommands.server.luau` | Studio-only `_G.Dev` helpers: `setWeather`, `giveMoney`, `forceSaveFail`, `saveNow`, `receipts`, `setTestProduct`, `luck`. It does nothing outside Studio. |
+| `TestOverrides.luau` | Test-only config: the one test developer product id from the **test** experience (check 7). Never put it in `Config/Monetization.luau`. |
 | `RollDistribution.server.luau` | 100,000 Coal rolls at luck 1, compared with the Coal base weights. |
 
 ## Before you start
@@ -33,9 +34,12 @@ Logs to look for: `[Server] started`, `[Client] debug client ready`, `[Data] syn
 
 ```sh
 luau tests/RollMath.spec.luau
+luau tests/Odds.spec.luau
 ```
 
-Pass: `N passed, 0 failed`. It covers: luck 1 keeps base weights, probabilities sum to 1, more luck raises the top
+Pass: `N passed, 0 failed` for both. `Odds.spec` covers `RollMath.currentOdds` (sums to 1, luck 1 = base weights,
+more luck raises the top rarity), a 200,000-draw seeded `pick()` run at luck 1.6 on Coal within 0.3 pp, luck
+composition (`mult x (1 + sum of add)`) and the 3.0 s / -0.1 s per level / 1.0 s floor roll interval. It covers: luck 1 keeps base weights, probabilities sum to 1, more luck raises the top
 rarity, grade luck 10 gives D 34.48% / B 24.57% / SSS 0.13%, offline earnings cap at 12 h and ignore gaps under 60 s.
 
 ## 2. 100k Coal distribution
@@ -51,7 +55,9 @@ rarity, grade luck 10 gives D 34.48% / B 24.57% / SSS 0.13%, offline earnings ca
 1. Play. Output shows `[Odds] Coal @ luck 1.000: Common ...%`.
 2. Command bar (server): `_G.Dev.setWeather("Doomsday")`.
 3. Pass: the client prints a new `[Odds]` line with a higher luck and a higher top-rarity %, computed with the same
-   `RollMath.probabilities` the server rolls with. `_G.Dev.setWeather(nil)` brings it back.
+   odds math the server rolls with (`RollMath.currentOdds`). `_G.Dev.setWeather(nil)` brings it back.
+   `_G.Dev.luck()` prints the luck and every source (`tier` mult, `weather` add, ...), which is what the
+   `LuckBreakdown` attribute carries (Properties panel > the Player > Attributes).
 4. Press **T** after unlocking a second tier (see check 4): the odds line follows the selected tier.
 
 ## 4. Rejoin persistence
@@ -90,10 +96,18 @@ Needs the published place and two servers. Studio cannot do this alone.
 
 ## 7. Failed save during ProcessReceipt: never granted twice
 
-Needs at least one developer product with a real id in `src/shared/Config/Monetization.luau`
-(id 0 = skipped). A Rolls product is easiest to count.
+Needs one developer product. Monetization ids are still 0, so use the **test-only override** instead of
+`Config/Monetization.luau`:
 
-1. Play. Note your stack counts / `stats.totalRolls` (`[Data] synced ...`).
+- Create one developer product in the **test experience** (never the live one) on the Creator Dashboard.
+- Put its id in `tests/studio/TestOverrides.luau` (`testProductId`). `testProductKey` picks which Monetization
+  product it behaves as (default `Rolls10`: a Rolls product is easiest to count). Or, without editing the file, run
+  `_G.Dev.setTestProduct(<productId>, "Rolls10")` in the server command bar after Play starts (the file is better
+  for step 7: redelivered receipts arrive on join, before you can type).
+- DevCommands registers it with `PurchaseService._testProducts`, which ProcessReceipt honours **only in Studio**.
+  The dev project is the only one that syncs `tests/studio`, so the id can never grant anything in a live server.
+
+1. Play. Output shows `[Dev] test product <id> -> Rolls10`. Note your stack counts / `stats.totalRolls` (`[Data] synced ...`).
 2. Command bar (server): `_G.Dev.forceSaveFail(true)`
    (or tick the `ForceSaveFail` attribute on `ServerScriptService.DevTests.DevCommands`).
 3. Buy the product from a test prompt, e.g. in the command bar (client view):
