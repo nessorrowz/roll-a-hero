@@ -46,27 +46,64 @@ This repo is the Luau backend plus a minimal debug client. Rojo 7 project, tools
 
 Build a place file without Studio: `rojo build default.project.json -o build.rbxl`.
 
-## Regenerating characters from the balancing sheet
+## Exporting the balancing sheet
 
-`src/shared/Config/Generated/Characters.luau` is written by `tools/export_balancing.py` from the sheet's STATS tab.
-Never edit it by hand; change the sheet and re-run:
+Everything in `src/shared/Config/Generated/` is written by `tools/export_balancing.py`, one module per sheet tab.
+Never edit those files by hand; change the sheet and re-run:
 
 ```sh
 uv run --with openpyxl python tools/export_balancing.py "path/to/Game_Character Balancing.xlsx"
 ```
 
-or without uv:
+or without uv: `pip install openpyxl`, then `python tools/export_balancing.py "<sheet>.xlsx"`.
 
-```sh
-pip install openpyxl
-python tools/export_balancing.py "path/to/Game_Character Balancing.xlsx"
-```
+| Generated file | Sheet tab(s) | Read by |
+|---|---|---|
+| `Characters.luau` | STATS | CardCatalog |
+| `RollShop.luau` | ROLL SHOP (+ STATS for `sellSeconds`) | `Config/Tiers`, `Config/Economy` |
+| `Rebirth.luau` | REBIRTH | `Config/Rebirths` |
+| `Weather.luau` | WEATHER & MUTATION, EXCLUSIVE DOOMSDAY | `Config/Weather` |
+| `Grades.luau` | GRADES | `Config/Grades` |
+| `SkillTree.luau` | SKILL TREE | `Config/Grades` (Grade Luck); the rest not wired yet |
+| `Upgrades.luau` | CARD UPGRADES | not wired yet |
+| `Raids.luau` | RAID ENEMYS STATS, RAID DROPS, EXCLUSIVE DOOMSDAY | not wired yet |
+| `Relics.luau`, `Potions.luau` | RAID DROPS | not wired yet |
+| `Villains.luau` | VILLAIN CARDS (+ the LIMITED card) | not wired yet |
 
-The script fixes the sheet's locale-mangled numbers (see "Open questions") and prints how many cells it fixed and
-The script fixes the sheet's locale-mangled numbers (see "Open questions") and prints how many cells it fixed. It
-**fails** if any stat does not strictly grow from tier to tier, which is what caught the `21.0`-means-`21000` cells.
-The xlsx stays out of git (`.gitignore`). Commit `tools/character_ids.json` with the generated
-file: renaming a character in the sheet gives it a new id (the script reports the old one as orphaned).
+`Config/Tiers`, `Rebirths`, `Weather` and `Grades` are thin wrappers: they keep their public shape and add only
+what the sheet does not hold (e.g. the mutation ids stored on saved cards). `Config/Economy` holds
+`sellIncomeShare` (0.05), which the script reads to compute each tier's `sellSeconds`.
+
+What the script guarantees (it exits non-zero and writes nothing otherwise):
+
+- **Tables are found by header text**, not by cell position, and read down to the first blank row. A renamed or
+  missing header stops the export with the tab and header named.
+- **Strict parsing.** Text cells like `x1.0`, `2.9 s`, `Free`, `+25%`, `28 min`, `1 + G`, `0.3% / 0.8%`, `1.8 h`,
+  `2.08K` go through parsers that fail on anything they do not recognise, with the cell reference.
+- **No names anywhere.** Characters get `h001`..., villain cards `v001`..., the LIMITED card `l001`, through
+  `tools/character_ids.json` and `tools/card_ids.json` (SHA-256 of the normalised name -> id). Console output is
+  redacted, and after writing, every generated file is scanned for every working name (with and without `*`,
+  any case); a hit restores the previous files and exits 1. Ids are never reused, and an id from the previous
+  export that disappears is printed as a loud WARNING (a rename in the sheet gives a new id and breaks saved cards).
+- **Spot checks**: Bronze/Obsidian prices (the original or the +7% set), Obsidian interval 1.1 s, rebirth 15 cost
+  and slot 10, grade D weight 43, Tower 5 boss ATK/HP, Luck Power level 20 price.
+- **Locale repair** of STATS stays in, and every cell it changes is printed by cell reference (the current sheet
+  is clean: 0 cells). The export fails if any stat does not strictly grow from tier to tier.
+- Generated files are `--!strict`, deep-frozen, LF, and run through `stylua` (found on `PATH` or in
+  `~/.rokit/bin`; if missing, the script says so and you run `stylua src` yourself).
+
+It also prints "sheet notes": inconsistencies between tabs that do not stop the export (see "Open questions").
+The xlsx stays out of git (`.gitignore`). Commit the id maps with the generated files.
+
+**Base weights.** If the ROLL SHOP odds table gets an `Assumed luck` column, the script back-solves Luck-1 base
+weights (`w_i = p_i / L^(0.4 x rank_i)`, renormalised) so the game reproduces the sheet's odds at that luck.
+Without it, the odds are used as base weights and the script prints a TODO.
+
+**Sell seconds.** `sellSeconds[t] = s / (1 - s) x incomePerSecond[t] x rollInterval[t] / avgCardMoney[t]`, with
+`s = Economy.sellIncomeShare`, the pacing model's income/s, the stage-average roll interval, and
+`avgCardMoney[t]` = sum over the tier's rarities of `odds% / 100 x` the mean Money of that tier's cards of that
+rarity. The current sheet gives 1.4, 2.9, 8.0, 13.1, 22.7, 30.4, 38.3, 40.7 (Coal to Obsidian), as in the
+sell-price report.
 
 ## Tests and checks
 
@@ -74,13 +111,18 @@ file: renaming a character in the sheet gives it a new id (the script reports th
 stylua --check src tests
 selene src tests
 luau tests/RollMath.spec.luau
+luau tests/Generated.spec.luau
 rojo build default.project.json -o build.rbxl
 ```
 
-Everything is run locally; there is no CI. Run all four before you push. The tools are pinned in `rokit.toml`
+Everything is run locally; there is no CI. Run all of them before you push. The tools are pinned in `rokit.toml`
 (rojo 7.7.1, stylua 2.6.0, selene 0.32.0, luau 0.748.0); `rokit install` sets them up, or install them individually.
-Also run `python -m py_compile tools/export_balancing.py` after touching the export script (it cannot be run
-without the sheet, which is not in git).
+After touching the export script, also run its unit tests (parsers, table lookup, id map, name guard, sell
+seconds); set `BALANCING_XLSX` to the sheet's path to add the end-to-end check against the real sheet:
+
+```sh
+uv run --with openpyxl python -m unittest discover -s tools/tests -v
+```
 
 The Studio checks (100k-roll distribution, rejoin persistence, server-hop lock, BindToClose, failed save during a
 purchase) are step by step in [`tests/studio/README.md`](tests/studio/README.md).
@@ -105,14 +147,17 @@ Decisions still open when we do it:
 default.project.json        game tree (published)
 dev.project.json            same + tests/studio -> ServerScriptService.DevTests
 rokit.toml selene.toml stylua.toml
-tools/export_balancing.py   sheet -> Generated/Characters.luau
+tools/export_balancing.py   sheet -> Config/Generated/*.luau (helpers: tools/balancing_lib.py)
+tools/character_ids.json    sheet-name hash -> hero id (h001...)
+tools/card_ids.json         sheet-name hash -> villain / LIMITED card id (v001..., l001)
+tools/tests/                python unit tests for the export
 docs/ARCHITECTURE.md        module APIs and dependency graph
 docs/BRIEF.md               original backend spec (the "brief") + as-built log of deviations
 docs/PRD.md                 product spec: MVP scope, launch content, risks, post-launch
 src/
   shared/  -> ReplicatedStorage.Shared
-    Config/                 Rarities, Tiers, Roles, Rebirths, Weather, Grades, Game, Monetization
-    Config/Generated/       Characters.luau (generated, never hand-edited)
+    Config/                 Rarities, Tiers, Roles, Rebirths, Weather, Grades, Economy, Game, Monetization
+    Config/Generated/       one module per sheet tab (generated, never hand-edited)
     RollMath.luau           pure roll/economy math, no requires (tested with the luau CLI)
     Util/Signal.luau
   server/  -> ServerScriptService.Server
@@ -124,6 +169,7 @@ src/
     Main.client.luau        debug client: prints syncs, rolls, odds; R/T/B keybinds
 tests/
   RollMath.spec.luau        luau CLI unit tests
+  Generated.spec.luau       shapes + spot values of the generated config (luau CLI)
   studio/                   Studio-only check scripts (dev project only)
 ```
 
@@ -134,13 +180,22 @@ Game pass ownership is cached per session and never saved.
 ## Open questions for the sheet (Binar/Andra)
 
 1. **Base weights.** The sheet lists odds at each stage's *average* luck, not at Luck = 1. They are used as base
-   weights for now (TODO in `Config/Tiers.luau`). Please add a Luck = 1 column.
-2. **Coal Legendary 4.9%: RESOLVED.** Confirmed typo. Coal is now 57.7 / 25.9 / 9.8 / 3.8 / 2.2 / 0.58
-   (`Config/Tiers.luau`). Please update the sheet to match.
+   weights for now. Add an `Assumed luck (no weather)` column next to the ROLL SHOP odds table (the sell-price
+   simulation suggests 1.07, 1.35, 1.65, 2.01, 2.40, 2.84, 3.29, 3.95) and the export back-solves Luck-1 weights.
+2. **Coal Legendary 4.9%: RESOLVED.** Confirmed typo; the current sheet has 57.7 / 25.9 / 9.8 / 3.8 / 2.2 / 0.58.
 3. **Grade Luck rule: CONFIRMED.** The SKILL TREE tab gives +5% weight on B/A/S/SS/SSS per Grade Luck level, which
    matches the GRADES "lvl 10" column (`RollMath.gradeProbabilities`, `Game.SKILL.GradeLuck`).
-4. **Locale formatting.** The sheet was typed with European separators (`2.160` became 2.16, `1.584.000` stayed
-   text). The export script repairs it, but switching the sheet to a plain number format would stop it.
+4. **Locale formatting: clean in the current sheet** (0 cells repaired). The repair stays in the script and
+   prints every cell it changes.
 5. **`*` and `**` after some character names.** Meaning unknown; exported as `flag`.
 6. **Monetization.** Perk sizes (VIP, luck pass, fast rolls, multi-roll) and all game pass / product ids in
    `Config/Monetization.luau` are placeholders. Id 0 = not created yet, skipped by the code.
+7. **Prices +7%.** Decided Dec 5 but not in the sheet yet (it still has Bronze 244K ... Obsidian 34.4B, rebirth 15
+   at 114B). The export's spot checks accept either set and print which one the sheet has.
+8. **Comix mutation.** WEATHER & MUTATION says ATK and HP x1.15; the RAID ENEMYS STATS buff table says x1.1. The
+   export uses WEATHER & MUTATION.
+9. **Odds rows do not add up to exactly 100%** (99.96% to 100.07%, display rounding). RollMath renormalises, so
+   this is harmless, but the shown odds panel will carry the rounding disclaimer.
+10. **Small sheet nits** the export reports as notes: Eclipse/Blood Moon mutation cells drop the `x`
+    (`ATK 1.4 & HP x1.4`); CARD UPGRADES "Level 100 cost in minutes" holds hours; the relic table has a `Lower`
+    placeholder row with no stats (skipped).
