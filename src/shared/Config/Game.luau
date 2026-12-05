@@ -39,7 +39,6 @@ return table.freeze({
 		GradeObtainment = { max = 3, perLevel = 1 },
 		GradeLuck = { max = 10, perLevel = 0.05 },
 	},
-	MIN_ROLL_INTERVAL = 0.3, -- floor after Roll Speed and passes
 
 	-- saving
 	AUTOSAVE_INTERVAL = 90,

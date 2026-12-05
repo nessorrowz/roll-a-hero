@@ -8,10 +8,12 @@
 -- If the save fails we answer NotProcessedYet; Roblox retries later, finds the receipt already in the save
 -- and only has to (re)save, never re-grant.
 --
--- Game pass ownership lives in GamePasses and is never saved.
+-- Products are found by receipt id -> key (Monetization, per-environment ids) -> handler (`grant`).
+-- Id 0 = not created, so it can never match a receipt. Game pass ownership lives in GamePasses and is never saved.
 
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Monetization = require(Shared.Config.Monetization)
@@ -20,6 +22,7 @@ local DataTemplate = require(script.Parent.DataTemplate)
 local DataService = require(script.Parent.DataService)
 local RollService = require(script.Parent.RollService)
 local GamePasses = require(script.Parent.GamePasses)
+local LuckService = require(script.Parent.LuckService)
 
 local PROFILE_TIMEOUT = 10
 
@@ -28,6 +31,12 @@ local PurchaseService = {}
 -- TEST HOOK (acceptance check "fake a failed save during ProcessReceipt"): when true, every SaveNow made by
 -- this service is treated as failed. Toggle it from tests/studio/DevCommands.server.luau. Never set in live code.
 PurchaseService._forceSaveFail = false
+
+-- TEST HOOK (Studio acceptance check 5, failed-purchase save): extra product id -> Monetization product key,
+-- for ONE test developer product created in the test experience. Filled by tests/studio/DevCommands.server.luau
+-- from tests/studio/TestOverrides.luau, never by game code. Honoured only in Studio, so the id stays out of
+-- Monetization.luau and can never grant anything in a live server.
+PurchaseService._testProducts = {} :: { [number]: string }
 
 -- PurchaseIds currently being processed, so an overlapping retry cannot grant the same receipt twice
 -- while the first call is still yielding in SaveNow.
@@ -73,6 +82,19 @@ local function grant(player: Player, data: DataTemplate.Save, product: Monetizat
 	error("unknown product kind " .. tostring(product.kind))
 end
 
+-- receipt ProductId -> product (and so its key and handler); nil if unknown or not created.
+local function productFor(productId: number): Monetization.DevProduct?
+	local product = Monetization.productById[productId]
+	if product then
+		return product
+	end
+	local testKey = PurchaseService._testProducts[productId]
+	if testKey and RunService:IsStudio() then
+		return Monetization.productByKey[testKey]
+	end
+	return nil
+end
+
 local function processReceipt(receipt: { [string]: any }): Enum.ProductPurchaseDecision
 	local NOT_YET = Enum.ProductPurchaseDecision.NotProcessedYet
 	local GRANTED = Enum.ProductPurchaseDecision.PurchaseGranted
@@ -99,7 +121,7 @@ local function processReceipt(receipt: { [string]: any }): Enum.ProductPurchaseD
 		return if saveNow(player) then GRANTED else NOT_YET
 	end
 
-	local product = Monetization.productById[receipt.ProductId]
+	local product = productFor(receipt.ProductId)
 	if not product then
 		warn(
 			string.format(
@@ -122,6 +144,7 @@ local function processReceipt(receipt: { [string]: any }): Enum.ProductPurchaseD
 	data.receipts[purchaseId] = os.time()
 	DataService.MarkReceiptPending(player, purchaseId)
 	DataService.Replicate(player, result)
+	LuckService.refresh(player) -- a luck boost is a luck source
 
 	return if saveNow(player) then GRANTED else NOT_YET
 end
