@@ -22,6 +22,7 @@ src/shared  -> ReplicatedStorage.Shared
   Config/Generated/Characters.luau     (tools/export_balancing.py, never hand-edited)
   RollMath.luau                         (pure; no require): currentOdds, composeLuck, rollInterval, ...
   Util/Signal.luau
+  Util/OddsFormat.luau                  (pure; no require; odds/luck text for the UI)
 src/server  -> ServerScriptService.Server
   Main.server.luau     start order: Remotes, DataService, GamePasses, WeatherService, LuckService, EconomyService, RollService, PurchaseService
   Remotes.luau
@@ -32,8 +33,9 @@ src/server  -> ServerScriptService.Server
     GamePasses.luau    PurchaseService.luau
 src/client  -> StarterPlayer.StarterPlayerScripts.Client
   Main.client.luau
-tests/RollMath.spec.luau   (luau CLI)
-tests/Odds.spec.luau       (luau CLI: currentOdds, 200k seeded pick, composeLuck, roll interval)
+  UI/{Theme,Components,OddsPanel}.luau
+tests/*.spec.luau          (luau CLI, all run by the pre-push hook)
+  RollMath, Odds (currentOdds, 200k seeded pick, composeLuck, roll interval), OddsFormat, Characters
 tests/studio/*.server.luau (synced only by dev.project.json)
 ```
 
@@ -225,4 +227,61 @@ NotProcessedYet; id 0 never matches.
 - `autoDeleteBelowRank` never discards a mutated card or a top-rank (rank 5) pull.
 - `Game.BASE_STORAGE` / pass `extraStorage` are not enforced yet; only `MAX_UNIQUE_CARDS` (500) is.
 - `GrantPaidRolls` is capped at 1,000 per call and never saves; PurchaseService saves after granting.
+
+## Client UI
+
+Sprint 1 UI is built in code under `src/client/UI/`, one module per screen. The client keeps no game state: it shows
+what DataSync, the server remotes and player attributes say, and only sends requests.
+
+- **`Theme.luau`**: every colour, font, text size, px size and display order (`Theme.colors`, `Theme.fonts`,
+  `Theme.textSize`, `Theme.sizes`, `Theme.scale`, `Theme.displayOrder`, `Theme.transparency`). Screens never
+  hard-code a look; art restyles here or swaps a screen for an `.rbxmx` that keeps the element names.
+- **`Components.luau`**: builders (`label`, `button`, `group`, `list`, `corner`, `stroke`, `padding`) and
+  `bindScale(target, onScale?)`.
+- **Mobile first**: scale sizes capped by `UISizeConstraint`, scrolling lists, buttons have a word on them and are
+  at least `Theme.sizes.touchTarget` (48) px, input is `.Activated` only (no hover, no keyboard). `UIScale` only
+  scales up (viewport short side / 720, clamped 1..1.5) and scale-sized frames divide by it, so nothing overflows
+  and no touch target drops below 48 px.
+- **Debug input**: Main.client binds R/T/B only in Studio or for `DEV_USER_IDS` (top of Main.client.luau). The
+  temporary "Odds" button is shown to everyone until the roll HUD (2b) replaces it.
+
+### OddsPanel (ROLL-05)
+
+```lua
+OddsPanel.open(tierId: string, luck: number?)  -- open or retarget; luck nil = live from attributes
+OddsPanel.close()
+OddsPanel.isOpen(): boolean
+OddsPanel.openTier(): string?
+OddsPanel.setSelectedTier(tierId: string?)     -- Main.client forwards DataSync `selectedTier`
+OddsPanel.setWeather(id: string?, endsAt: number?)  -- Main.client forwards every WeatherChanged
+OddsPanel.passPrompt(pass: { kind: "add" | "mult", value: number }): OddsFormat.PassPrompt?  -- selected tier
+```
+
+- Odds come from `RollMath.currentOdds(tier, luck)`, the function the server rolls with.
+- Luck when `luck` is nil: the `Luck` attribute for the selected tier. For any other tier (shop) the panel assumes
+  every non-tier source is tier-independent: `luck = tier.luckPower x (Luck / selectedTier.luckPower)`
+  (`OddsFormat.scaleLuck`). The breakdown is shown with the tier entry (kind `mult`, source containing "tier")
+  swapped for that tier's luck power (`OddsFormat.retargetTier`). A numeric `luck` pins the luck and hides the
+  breakdown (previews).
+- `LuckBreakdown` is decoded with `HttpService:JSONDecode` and validated by `OddsFormat.parseSources`; if it is
+  missing or invalid the panel shows the luck total only.
+- Live: rebuilds (coalesced per frame) on `Luck` / `LuckBreakdown` attribute changes, `setWeather` and
+  `setSelectedTier` while open.
+- Card lists come from `Config/Generated/Characters` (`tiers[tierId].rarity`), named `displayName` or `Hero h014`.
+  Never a sheet name.
+
+### Odds display rules (Roblox paid random items; all mandatory)
+
+- A percentage on every row; "1 in X" only next to it (and only at or below 10%, where the rounded X is meaningful):
+  `Mythic 0.62% (1 in 161)`. Two significant figures under 1%, one decimal from 1%, exactly 100% as `100%`.
+- Every rarity is listed, with "each of these N cards X%" and the card grid.
+- If the displayed rarity percentages, or the displayed per-card percentages x card counts, do not add up to exactly
+  100, the panel shows `OddsFormat.ROUNDING_NOTICE` verbatim.
+- The luck breakdown is shown in numbers (`Tier x1.2`, `Rebirth +30%`, `Luck Pass x1.5`, `Total x2.34`), and during
+  weather the mutation chance per rarity (`RollMath.mutationChance(weather.mutationChance, rank,
+  Weather.MUTATION_RANK_MULT)`).
+- Pass purchase prompts use `OddsFormat.passPrompt` ("Your luck: xA now -> xB with it" plus the top two rarities
+  before/after, both from `currentOdds`).
+
+All text formatting lives in `src/shared/Util/OddsFormat.luau` (pure, covered by `tests/OddsFormat.spec.luau`).
 

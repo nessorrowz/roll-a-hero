@@ -1,0 +1,78 @@
+--!strict
+-- Every colour, font and size the code-built UI uses. Art restyles here (or replaces a screen with an .rbxmx that
+-- keeps the same element names); screen modules never hard-code a look.
+--
+-- Mobile first: layouts use scale sizes capped by `maxSize`, text and touch targets are in px at UIScale 1, and
+-- UIScale only ever scales UP (large screens), so a touch target is never below `touchTarget` px.
+
+local Theme = {}
+
+Theme.colors = {
+	backdrop = Color3.fromRGB(0, 0, 0),
+	panel = Color3.fromRGB(28, 30, 38),
+	panelStroke = Color3.fromRGB(70, 74, 92),
+	header = Color3.fromRGB(38, 41, 52),
+	section = Color3.fromRGB(38, 41, 52),
+	tile = Color3.fromRGB(48, 52, 66),
+	text = Color3.fromRGB(240, 242, 248),
+	textMuted = Color3.fromRGB(170, 176, 194),
+	accent = Color3.fromRGB(255, 200, 70),
+	notice = Color3.fromRGB(255, 214, 120),
+	weather = Color3.fromRGB(140, 200, 255),
+	button = Color3.fromRGB(70, 110, 230),
+	buttonText = Color3.fromRGB(255, 255, 255),
+	closeButton = Color3.fromRGB(200, 70, 80),
+}
+
+Theme.transparency = {
+	backdrop = 0.45,
+}
+
+Theme.fonts = {
+	title = Enum.Font.BuilderSansBold,
+	heading = Enum.Font.BuilderSansBold,
+	body = Enum.Font.BuilderSans,
+	button = Enum.Font.BuilderSansBold,
+}
+
+Theme.textSize = {
+	title = 26,
+	heading = 21,
+	body = 18,
+	small = 15,
+	button = 20,
+}
+
+Theme.sizes = {
+	touchTarget = 48, -- min height/width of anything tappable (policy: >= 44 px)
+	padding = 12,
+	gap = 8,
+	corner = UDim.new(0, 12),
+	smallCorner = UDim.new(0, 8),
+	stroke = 2,
+	rarityStrip = 6, -- coloured bar on the left of each rarity section
+	scrollBar = 6,
+	-- odds panel
+	panel = UDim2.fromScale(0.94, 0.9), -- at UIScale 1; divided by the current scale so it always fits
+	panelMaxSize = Vector2.new(560, 820),
+	headerHeight = 60,
+	closeButtonWidth = 104,
+	cardTileHeight = 40,
+	cardColumns = 3,
+	-- "Odds" open button (temporary debug HUD)
+	oddsButton = UDim2.fromOffset(104, 48),
+}
+
+-- UIScale = clamp(viewport short side / referenceShortSide, minScale, maxScale). minScale stays 1 (see header).
+Theme.scale = {
+	referenceShortSide = 720,
+	minScale = 1,
+	maxScale = 1.5,
+}
+
+Theme.displayOrder = {
+	hud = 10,
+	modal = 50,
+}
+
+return Theme
