@@ -20,8 +20,8 @@ This repo is the Luau backend plus a minimal debug client. Rojo 7 project, tools
   `displayName` (original parody names, filled in by art/design) or the id until then. Names stay in the sheet only.
   `tools/character_ids.json` keeps ids stable between exports by mapping a SHA-256 of each sheet name to its id.
 - **Odds disclosure.** Paid rolls are paid random items, so the client must be able to show current odds. The
-  server publishes the player's luck as the `Luck` Player attribute and the client runs the same
-  `RollMath.probabilities` the server rolls with. Every roll, free or paid (roll packs), uses the player's
+  server publishes the player's luck as the `Luck` Player attribute (and its parts as `LuckBreakdown`), and the
+  odds panel calls the same `RollMath.currentOdds` the server rolls with. Every roll, free or paid (roll packs), uses the player's
   selected tier, so the displayed odds are always the odds of the next roll.
 - **Grade rerolls are never sold for Robux.** Rewarded-ad rewards are timed, non-random boosts.
 - `--!strict` on every Luau file, all save-table keys are strings, `stylua` and `selene` must pass.
@@ -76,7 +76,7 @@ file: renaming a character in the sheet gives it a new id (the script reports th
 ```sh
 stylua --check src tests
 selene src tests
-luau tests/RollMath.spec.luau
+for f in tests/*.spec.luau; do luau "$f" || echo "FAILED: $f"; done
 rojo build default.project.json -o build.rbxl
 ```
 
@@ -138,7 +138,7 @@ src/
   client/  -> StarterPlayer.StarterPlayerScripts.Client
     Main.client.luau        debug client: prints syncs, rolls, odds; R/T/B keybinds
 tests/
-  RollMath.spec.luau        luau CLI unit tests
+  *.spec.luau               luau CLI unit tests (RollMath, Odds, OddsFormat, Characters)
   studio/                   Studio-only check scripts (dev project only)
 ```
 

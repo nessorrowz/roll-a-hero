@@ -88,10 +88,10 @@ end
 local function printOdds()
 	local tier = selectedTier()
 	local luck = currentLuck()
-	local probs = RollMath.probabilities(tier.baseWeights, luck, Game.LUCK_EXPONENT)
-	local parts = table.create(#probs)
-	for i, p in probs do
-		parts[i] = string.format("%s %.2f%%", tier.rarities[i], p * 100)
+	local odds = RollMath.currentOdds(tier, luck, Game.LUCK_EXPONENT)
+	local parts = table.create(#odds)
+	for i, entry in odds do
+		parts[i] = string.format("%s %.2f%%", entry.rarity, entry.p * 100)
 	end
 	print(string.format("[Odds] %s @ luck %.3f: %s", tier.id, luck, table.concat(parts, " | ")))
 end

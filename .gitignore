@@ -9,3 +9,4 @@ sourcemap.json
 __pycache__/
 # balancing sheet may hold private notes; keep it out of git
 *.xlsx
+.claude/
