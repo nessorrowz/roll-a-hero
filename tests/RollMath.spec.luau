@@ -40,15 +40,9 @@ end
 -- Coal base weights from Config/Tiers.luau (kept inline so the spec has no Roblox deps)
 local COAL = { 57.7, 25.9, 9.8, 3.8, 2.2, 0.58 }
 local OBSIDIAN = { 39.1, 29.6, 18.9, 12.2, 0.14, 0.03 }
-local GRADES = {
-	{ weight = 40, luckBoosted = false },
-	{ weight = 28, luckBoosted = false },
-	{ weight = 19, luckBoosted = true },
-	{ weight = 9, luckBoosted = true },
-	{ weight = 3, luckBoosted = true },
-	{ weight = 0.9, luckBoosted = true },
-	{ weight = 0.1, luckBoosted = true },
-}
+-- Grade weights come straight from Config/Grades.luau (pure data, no Roblox deps), so this spec
+-- checks the shipped config. TODO(TECH-04): Grades becomes generated data; keep these expectations.
+local GRADES = require("../src/shared/Config/Grades").list
 
 print("RollMath")
 
@@ -117,18 +111,25 @@ test("mutationChance: rank multipliers", function()
 	near(RollMath.mutationChance(0.01, 5, mult), 0.001, 1e-12)
 end)
 
-test("gradeProbabilities: level 0 keeps sheet weights", function()
+test("gradeProbabilities: level 0 keeps sheet weights (D 43, C 30, B 21, A 5.4, S 0.5, SS 0.09, SSS 0.01)", function()
 	local probs = RollMath.gradeProbabilities(GRADES, 0, 0.05)
-	near(probs[1], 0.40, 1e-12, "D")
-	near(probs[7], 0.001, 1e-12, "SSS")
+	local expected = { 0.43, 0.30, 0.21, 0.054, 0.005, 0.0009, 0.0001 }
+	for i, p in expected do
+		near(probs[i], p, 1e-12, GRADES[i].id)
+	end
 	near(sum(probs), 1, 1e-12)
 end)
 
-test("gradeProbabilities: level 10 matches GRADES sheet (D 34.48, B 24.57, SSS 0.13)", function()
+test("gradeProbabilities: Grade Luck 10 matches the sheet lvl 10 column", function()
 	local probs = RollMath.gradeProbabilities(GRADES, 10, 0.05)
-	near(probs[1] * 100, 34.48, 0.005, "D")
-	near(probs[3] * 100, 24.57, 0.005, "B")
-	near(probs[7] * 100, 0.13, 0.005, "SSS")
+	-- percent, with half a unit of the sheet's last shown digit as tolerance
+	near(probs[1] * 100, 37.89, 0.005, "D")
+	near(probs[2] * 100, 26.43, 0.005, "C")
+	near(probs[3] * 100, 27.75, 0.005, "B")
+	near(probs[4] * 100, 7.14, 0.005, "A")
+	near(probs[5] * 100, 0.661, 0.0005, "S")
+	near(probs[6] * 100, 0.119, 0.0005, "SS")
+	near(probs[7] * 100, 0.0132, 0.00005, "SSS")
 	near(sum(probs), 1, 1e-12)
 end)
 

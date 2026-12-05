@@ -1,0 +1,66 @@
+#!/bin/sh
+# Pre-push gate (replaces CI). Blocks the push if any check fails.
+# Enable once per clone:  sh scripts/setup-hooks.sh   (or scripts/setup-hooks.ps1 on Windows)
+# Escape hatch:           git push --no-verify
+#
+# Steps: stylua --check, selene, every tests/*.spec.luau (a spec fails by exiting non-zero),
+# and a rojo build into a throwaway file. POSIX sh: runs under Git for Windows' sh and macOS/Linux.
+
+PATH="$HOME/.rokit/bin:$PATH"
+export PATH
+
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+
+log=$(git rev-parse --git-path pre-push.log)
+build=$(git rev-parse --git-path pre-push-build.rbxl)
+failed=""
+
+# step <label> <command...>: run quietly, print the output only on failure.
+step() {
+	label=$1
+	shift
+	if "$@" >"$log" 2>&1 </dev/null; then
+		printf '  ok    %s\n' "$label"
+	else
+		printf '  FAIL  %s\n' "$label"
+		sed 's/^/        /' "$log"
+		failed="$failed
+  - $label"
+	fi
+}
+
+for tool in stylua selene luau rojo; do
+	if ! command -v "$tool" >/dev/null 2>&1; then
+		printf 'pre-push: %s not found (looked in ~/.rokit/bin and PATH). Run: rokit install\n' "$tool"
+		printf 'Push blocked. To push anyway: git push --no-verify\n'
+		exit 1
+	fi
+done
+
+echo "pre-push checks"
+step "stylua --check src tests" stylua --check src tests
+step "selene src tests" selene src tests
+
+found=0
+for spec in tests/*.spec.luau; do
+	[ -f "$spec" ] || continue
+	found=1
+	step "luau $spec" luau "$spec"
+done
+if [ "$found" -eq 0 ]; then
+	printf '  FAIL  no tests/*.spec.luau found\n'
+	failed="$failed
+  - tests (none found)"
+fi
+
+step "rojo build default.project.json" rojo build default.project.json -o "$build"
+rm -f "$build" "$log"
+
+if [ -n "$failed" ]; then
+	printf '\nPush blocked. Failed step(s):%s\n' "$failed"
+	printf 'Fix them, or push anyway with: git push --no-verify\n'
+	exit 1
+fi
+echo "all checks passed"
+exit 0
