@@ -192,9 +192,9 @@ Game pass ownership is cached per session and never saved.
 
 ## Open questions for the sheet (Binar/Andra)
 
-1. **Base weights.** The sheet lists odds at each stage's *average* luck, not at Luck = 1. They are used as base
-   weights for now. Add an `Assumed luck (no weather)` column next to the ROLL SHOP odds table (the sell-price
-   simulation suggests 1.07, 1.35, 1.65, 2.01, 2.40, 2.84, 3.29, 3.95) and the export back-solves Luck-1 weights.
+1. **Base weights: RESOLVED (Dec 10).** The ROLL SHOP odds table now has `Assumed luck` (1.09, 1.38, 1.69, 2.04,
+   2.43, 2.87, 3.34, 4.03). The export back-solves Luck-1 base weights, so at each stage's assumed luck the game
+   reproduces the sheet's odds (within 0.004 pp). A fresh player at lower luck sees slightly worse odds than the sheet.
 2. **Coal Legendary 4.9%: RESOLVED.** Confirmed typo; the current sheet has 57.7 / 25.9 / 9.8 / 3.8 / 2.2 / 0.58.
 3. **Grade Luck rule: CONFIRMED.** The SKILL TREE tab gives +5% weight on B/A/S/SS/SSS per Grade Luck level, which
    matches the GRADES "lvl 10" column (`RollMath.gradeProbabilities`, `Game.SKILL.GradeLuck`).
@@ -204,10 +204,11 @@ Game pass ownership is cached per session and never saved.
 6. **Monetization.** Luck sizes are decided (Luck Pass x1.5, Extra Luck x3, VIP x1.2 luck and money); 2x Cash,
    Roll Speed, Double Roll and the timed boosts are drafts. All ids in `Config/Monetization.luau` (per
    environment: test / live) are 0 = not created yet, hidden and skipped by the code.
-7. **Prices +7%.** Decided Dec 5 but not in the sheet yet (it still has Bronze 244K ... Obsidian 34.4B, rebirth 15
-   at 114B). The export's spot checks accept either set and print which one the sheet has.
-8. **Comix mutation.** WEATHER & MUTATION says ATK and HP x1.15; the RAID ENEMYS STATS buff table says x1.1. The
-   export uses WEATHER & MUTATION.
+7. **Prices +7%: in the sheet (Dec 10).** Bronze 261K ... Obsidian 36.8B, rebirth 1 87.3K ... rebirth 15 122B.
+8. **Comix mutation: CONFIRMED (Dec 10)** money x1.30, ATK/HP x1.15 (WEATHER & MUTATION, which the export uses).
+   The RAID ENEMYS STATS buff table (B62:C62) still says x1.1; fix it in the sheet to clear the export note.
+   **Aurora's mutation is named Aurora** (mutation id `Aurora`). Still open: does Aurora's +20% base money apply
+   to every plot in the server or only the player's own?
 9. **Odds rows do not add up to exactly 100%** (99.96% to 100.07%, display rounding). RollMath renormalises, so
    this is harmless, but the shown odds panel will carry the rounding disclaimer.
 10. **Small sheet nits** the export reports as notes: Eclipse/Blood Moon mutation cells drop the `x`

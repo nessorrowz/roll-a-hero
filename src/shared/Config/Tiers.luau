@@ -4,8 +4,8 @@
 -- Thin wrapper: every number comes from the generated table. Change the sheet and re-run
 -- tools/export_balancing.py; never edit numbers here.
 --
--- TODO(base weights): the sheet lists odds at each stage's AVERAGE luck, not at Luck = 1. Until the ROLL SHOP odds
--- table gets an "Assumed luck" column (the export then back-solves Luck-1 weights), the odds are the base weights.
+-- Base weights are Luck-1 weights back-solved by the export from the sheet's odds and its "Assumed luck" column
+-- (the luck each stage's odds were calculated at), so at that luck the game reproduces the sheet's odds exactly.
 -- `rollInterval` is the sheet's stage-average interval (used for sellSeconds), not necessarily the roll loop's.
 
 local RollShop = require(script.Parent.Generated.RollShop)
