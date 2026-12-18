@@ -51,7 +51,7 @@ end
 local function textOn(color: Color3): Color3
 	-- Dark text on light rarity colours (Legendary yellow, Celestial), light text otherwise.
 	local luminance = 0.299 * color.R + 0.587 * color.G + 0.114 * color.B
-	return if luminance > 0.6 then Color3.new(0.08, 0.08, 0.1) else Theme.colors.text
+	return if luminance > 0.5 then Color3.new(0.08, 0.08, 0.1) else Theme.colors.text
 end
 
 local function build()
@@ -157,8 +157,12 @@ local function tick(r: RollResult)
 	tile.BackgroundColor3 = color
 	tile.TextColor3 = textOn(color)
 	tile.Font = Theme.fonts.body
-	tile.TextSize = Theme.textSize.small
+	tile.TextScaled = true
 	tile.TextWrapped = true
+	local cap = Instance.new("UITextSizeConstraint")
+	cap.MaxTextSize = Theme.textSize.body
+	cap.Parent = tile
+	Components.padding(tile, 4)
 	tile.Text = string.format(
 		"%s\n%s%s",
 		CardValue.displayName(r.id),

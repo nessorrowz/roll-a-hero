@@ -114,6 +114,9 @@ function Hud.build(actions: Actions)
 	storageText.AutomaticSize = Enum.AutomaticSize.None
 	storageText.Size = UDim2.new(1, 0, 1, -Theme.sizes.storageBarHeight - 4)
 	storageText.TextXAlignment = Enum.TextXAlignment.Center
+	storageText.TextColor3 = Theme.colors.text
+	storageText.Font = Theme.fonts.heading
+	storageText.TextScaled = true
 	local track = Instance.new("Frame")
 	track.Name = "Track"
 	track.AnchorPoint = Vector2.new(0, 1)

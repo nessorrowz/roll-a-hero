@@ -219,7 +219,7 @@ end
 
 local function textOn(color: Color3): Color3
 	local luminance = 0.299 * color.R + 0.587 * color.G + 0.114 * color.B
-	return if luminance > 0.6 then Color3.new(0.08, 0.08, 0.1) else Theme.colors.text
+	return if luminance > 0.5 then Color3.new(0.08, 0.08, 0.1) else Theme.colors.text
 end
 
 local function tile(e: Entry, order: number, parent: Instance)
@@ -232,8 +232,13 @@ local function tile(e: Entry, order: number, parent: Instance)
 	button.BackgroundColor3 = color
 	button.TextColor3 = textOn(color)
 	button.Font = Theme.fonts.body
-	button.TextSize = Theme.textSize.small
+	button.TextScaled = true -- fills the tile; capped so short names don't get huge
 	button.TextWrapped = true
+	local cap = Instance.new("UITextSizeConstraint")
+	cap.MaxTextSize = Theme.textSize.body + 2
+	cap.MinTextSize = Theme.textSize.small - 3
+	cap.Parent = button
+	Components.padding(button, 6)
 	local tags = { e.t }
 	if e.m ~= "" then
 		table.insert(tags, e.m)
