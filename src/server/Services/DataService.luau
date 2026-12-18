@@ -542,6 +542,8 @@ local function loadSession(session: Session)
 
 	profile.loaded = true
 	DataService.Loaded:Fire(player, profile)
+	-- Full snapshot for the client. If its script is not listening yet, it asks again with RequestSync.
+	DataService.Replicate(player)
 	startAutosave(session)
 end
 
@@ -614,6 +616,11 @@ function DataService.Start()
 	assert(not started, "DataService.Start called twice")
 	started = true
 	store = resolveStore()
+	Remotes.event("RequestSync").OnServerEvent:Connect(function(player)
+		if Remotes.allow(player, "RequestSync", 0.2, 2) then
+			DataService.Replicate(player) -- no-op until the profile is loaded; the load sends one itself
+		end
+	end)
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)
 	for _, player in Players:GetPlayers() do

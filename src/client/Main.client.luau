@@ -245,6 +245,10 @@ if IS_DEV then
 	ContextActionService:BindAction("DebugBuyNextTier", onBuyNextTier, false, Enum.KeyCode.B)
 end
 
+-- Ask for the whole save now that DataSync is connected (the server's own snapshot at load may have arrived before
+-- this script was listening).
+remote("RequestSync"):FireServer()
+
 printOdds() -- initial odds (Coal at luck 1 until the server publishes Luck and the first DataSync arrives)
 print(
 	if IS_DEV

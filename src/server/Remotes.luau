@@ -14,6 +14,7 @@ local EVENTS = {
 	"PlaceCard", -- (source: string, slot: string)   source = card uid or stack key
 	"UnplaceCard", -- (slot: string)
 	"SetSetting", -- (key: string, value: any)
+	"RequestSync", -- ()   client is listening: send the whole save (covers a load that finished first)
 	"RollOnce", -- ()   manual roll of the selected tier, gated by the player's roll interval
 	-- server -> client
 	"RollResults", -- ({ RollResult })
