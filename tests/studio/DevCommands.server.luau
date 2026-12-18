@@ -2,9 +2,10 @@
 -- Studio-only developer helpers. Synced only by dev.project.json (ServerScriptService.DevTests), and it
 -- does nothing outside Studio even if someone syncs it by mistake.
 --
--- Two ways to use it during Play (Server view):
---   1. Command bar:  _G.Dev.setWeather("Doomsday")   _G.Dev.giveMoney(1e9)   _G.Dev.forceSaveFail(true)
---   2. Properties panel: select ServerScriptService.DevTests.DevCommands and tick the `ForceSaveFail` attribute.
+-- Three ways to use it during Play:
+--   1. Chat:  /money 1e6   /weather Aurora   /weather clear   /tier Gold   /slots 5   /resetdata
+--   2. Command bar (Server view):  _G.Dev.setWeather("Doomsday")   _G.Dev.giveMoney(1e9)   _G.Dev.forceSaveFail(true)
+--   3. Properties panel: select ServerScriptService.DevTests.DevCommands and tick the `ForceSaveFail` attribute.
 -- See tests/studio/README.md for the acceptance checks that use these.
 
 local Players = game:GetService("Players")
@@ -18,11 +19,14 @@ end
 local Services = ServerScriptService:WaitForChild("Server"):WaitForChild("Services")
 -- Same Luau VM as Main.server.luau, so these are the very same module tables the game runs on.
 local DataService = require(Services:WaitForChild("DataService"))
+local DataTemplate = require(Services:WaitForChild("DataTemplate"))
 local EconomyService = require(Services:WaitForChild("EconomyService"))
+local InventoryService = require(Services:WaitForChild("InventoryService"))
 local LuckService = require(Services:WaitForChild("LuckService"))
 local PurchaseService = require(Services:WaitForChild("PurchaseService"))
 local WeatherService = require(Services:WaitForChild("WeatherService"))
 local TestOverrides = require(script.Parent:WaitForChild("TestOverrides"))
+local Tiers = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.Tiers)
 
 -- Accepts a Player, a player name, or nothing (= the first player, handy in solo Play).
 local function resolvePlayer(who: (Player | string)?): Player
@@ -104,6 +108,85 @@ function Dev.luck(who: (Player | string)?)
 	end
 end
 
+-- Unlocks every tier up to `tierId` and selects it.
+function Dev.tier(tierId: string, who: (Player | string)?)
+	local player = resolvePlayer(who)
+	local profile = DataService.Get(player)
+	local target = Tiers.byId[tierId]
+	assert(profile, "profile not loaded")
+	assert(target, "unknown tier " .. tierId)
+	for _, tier in Tiers.list do
+		if tier.order <= target.order then
+			profile.data.unlockedTiers[tier.id] = true
+		end
+	end
+	profile.data.selectedTier = target.id
+	DataService.Replicate(player, { "unlockedTiers", "selectedTier" })
+	LuckService.refresh(player)
+	print(string.format("[Dev] %s tier -> %s", player.Name, target.id))
+end
+
+-- Plot slot override (Playtest; Studio only). nil = back to the normal count.
+function Dev.slots(n: number?, who: (Player | string)?)
+	local player = resolvePlayer(who)
+	InventoryService._devSlots[player] = if n then math.clamp(math.floor(n), 0, 10) else nil
+	InventoryService.PlotChanged:Fire(player)
+	print(string.format("[Dev] %s slots -> %s", player.Name, tostring(n)))
+end
+
+-- Replaces the player's save with a fresh one (saved on the next autosave / leave).
+function Dev.resetData(who: (Player | string)?)
+	local player = resolvePlayer(who)
+	local profile = DataService.Get(player)
+	assert(profile, "profile not loaded")
+	local receipts = profile.data.receipts -- keep granted receipts so a redelivery cannot grant twice
+	profile.data = DataTemplate.new()
+	profile.data.receipts = receipts
+	DataService.Replicate(player)
+	LuckService.refresh(player)
+	InventoryService.PublishStorage(profile)
+	InventoryService.PlotChanged:Fire(player)
+	print("[Dev] reset data of " .. player.Name)
+end
+
+-- Chat commands ---------------------------------------------------------------------------------------------------
+
+local function onChatted(player: Player, message: string)
+	local command, arg = string.match(message, "^/(%a+)%s*(.-)%s*$")
+	if not command then
+		return
+	end
+	command = string.lower(command)
+	local ok, err = pcall(function()
+		if command == "money" then
+			local amount = tonumber(arg)
+			assert(amount and amount >= 0, "usage: /money <amount>")
+			Dev.giveMoney(amount, player)
+		elseif command == "weather" then
+			Dev.setWeather(if arg == "" or string.lower(arg) == "clear" then nil else arg)
+		elseif command == "tier" then
+			Dev.tier(arg, player)
+		elseif command == "slots" then
+			Dev.slots(tonumber(arg), player)
+		elseif command == "resetdata" then
+			Dev.resetData(player)
+		end
+	end)
+	if not ok then
+		warn("[Dev] /" .. command .. " failed: " .. tostring(err))
+	end
+end
+
+local function watchChat(player: Player)
+	player.Chatted:Connect(function(message)
+		onChatted(player, message)
+	end)
+end
+Players.PlayerAdded:Connect(watchChat)
+for _, player in Players:GetPlayers() do
+	watchChat(player)
+end
+
 if TestOverrides.testProductId ~= 0 then
 	Dev.setTestProduct(TestOverrides.testProductId, TestOverrides.testProductKey)
 end
@@ -120,5 +203,5 @@ end)
 _G.Dev = Dev
 print(
 	"[Dev] Studio dev commands ready: _G.Dev.setWeather / giveMoney / forceSaveFail / saveNow / receipts"
-		.. " / setTestProduct / luck"
+		.. " / setTestProduct / luck / tier / slots / resetData; chat: /money /weather /tier /slots /resetdata"
 )

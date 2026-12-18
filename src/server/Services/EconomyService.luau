@@ -6,14 +6,13 @@ local Players = game:GetService("Players")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Game = require(Shared.Config.Game)
-local Grades = require(Shared.Config.Grades)
+local Playtest = require(Shared.Config.Playtest)
 local Rebirths = require(Shared.Config.Rebirths)
 local Tiers = require(Shared.Config.Tiers)
-local Weather = require(Shared.Config.Weather)
+local CardValue = require(Shared.CardValue)
 local RollMath = require(Shared.RollMath)
 
 local Remotes = require(script.Parent.Parent.Remotes)
-local CardCatalog = require(script.Parent.CardCatalog)
 local DataService = require(script.Parent.DataService)
 local GamePasses = require(script.Parent.GamePasses)
 local InventoryService = require(script.Parent.InventoryService)
@@ -33,6 +32,11 @@ local moneyCarry: { [Player]: number } = {}
 local secondsCarry: { [Player]: number } = {}
 local moneyDirty: { [Player]: boolean } = {}
 local lastMoneySync: { [Player]: number } = {}
+
+-- Playtest income multiplier (Studio / test place only; 1 everywhere else).
+local function playtestIncome(): number
+	return if Playtest.active then Playtest.incomeMultiplier else 1
+end
 
 local function isFiniteNumber(value: number): boolean
 	return value == value and value ~= math.huge and value ~= -math.huge
@@ -83,19 +87,9 @@ end
 function EconomyService.BaseIncome(profile: Profile): number
 	local total = 0
 	for _, card in InventoryService.PlotCards(profile) do
-		local stats = CardCatalog.stats(card.c, card.t)
-		if stats then
-			local grade = Grades.byId[card.g]
-			local mutation = Weather.mutations[card.m]
-			total += RollMath.cardIncome(
-				stats.money,
-				math.clamp(card.l, 1, Game.MAX_CARD_LEVEL),
-				if grade then grade.income else Grades.UNGRADED_INCOME,
-				if mutation then mutation.money else 1
-			)
-		end
+		total += CardValue.income(card.c, card.t, card.m, card.g, card.l)
 	end
-	return total * Rebirths.moneyMultiplier(profile.data.rebirths)
+	return total * Rebirths.moneyMultiplier(profile.data.rebirths) * playtestIncome()
 end
 
 -- Online income/s: base x (1 + weather base money + Money Obtainment skill + money boost) x pass moneyMult.
@@ -163,6 +157,7 @@ local function tick(player: Player, dt: number)
 end
 
 local function onLoaded(player: Player, profile: Profile)
+	InventoryService.PublishStorage(profile)
 	if profile.isNew then
 		return
 	end
@@ -219,10 +214,11 @@ local function onBuyTier(player: Player, tierId: unknown)
 		return
 	end
 	data.unlockedTiers[tier.id] = true
+	data.selectedTier = tier.id -- a new tier is auto-selected (PROG-01)
 	lastMoneySync[player] = os.clock()
 	moneyDirty[player] = nil
-	DataService.Replicate(player, { "money", "unlockedTiers" })
-	LuckService.refresh(player) -- the selected tier may have become valid
+	DataService.Replicate(player, { "money", "unlockedTiers", "selectedTier" })
+	LuckService.refresh(player) -- the roll tier changed
 	DataService.SaveNow(player, "buyTier")
 end
 
@@ -250,6 +246,7 @@ local function onRebirth(player: Player)
 	moneyDirty[player] = nil
 	DataService.Replicate(player, { "money", "rebirths" })
 	LuckService.refresh(player) -- rebirth luck is a luck source
+	InventoryService.PlotChanged:Fire(player) -- a rebirth can unlock a slot
 	DataService.SaveNow(player, "rebirth")
 end
 
@@ -269,6 +266,7 @@ local function onPlaceCard(player: Player, source: unknown, slot: unknown)
 	local ok, err = InventoryService.Place(profile, source, slot)
 	if ok then
 		DataService.Replicate(player, PLOT_KEYS)
+		InventoryService.PublishStorage(profile)
 	else
 		notify(player, err)
 	end
@@ -288,6 +286,7 @@ local function onUnplaceCard(player: Player, slot: unknown)
 	local ok, err = InventoryService.Unplace(profile, slot)
 	if ok then
 		DataService.Replicate(player, { "plot" })
+		InventoryService.PublishStorage(profile)
 	else
 		notify(player, err)
 	end
@@ -302,12 +301,21 @@ local function onSetSetting(player: Player, key: unknown, value: unknown)
 		return
 	end
 	local settings = profile.data.settings
-	if key == "autoDeleteBelowRank" then
-		-- Whole number 0..Tiers.TOP_RANK (0 = keep everything).
+	if key == "autoSellBelowRank" or key == "keepMutatedFromRank" then
+		-- Whole number 0..Tiers.TOP_RANK.
 		if typeof(value) ~= "number" or value ~= math.floor(value) or value < 0 or value > Tiers.TOP_RANK then
 			return
 		end
-		settings.autoDeleteBelowRank = value
+		if key == "autoSellBelowRank" then
+			settings.autoSellBelowRank = value
+		else
+			settings.keepMutatedFromRank = value
+		end
+	elseif key == "autoSell" then
+		if typeof(value) ~= "boolean" then
+			return
+		end
+		settings.autoSell = value
 	elseif key == "music" then
 		if typeof(value) ~= "boolean" then
 			return
@@ -319,8 +327,30 @@ local function onSetSetting(player: Player, key: unknown, value: unknown)
 	DataService.Replicate(player, { "settings" })
 end
 
+-- SellCards({ [stackKeyOrUid]: count }) -> (ok, coinsOrReason, soldCount?)
+-- All or nothing. Placed, villain and LIMITED cards are rejected (InventoryService.Sell / CardRules.validateSell).
+local function onSellCards(player: Player, request: unknown): (boolean, number | string, number?)
+	if not Remotes.allow(player, "SellCards", 3, 5) then
+		return false, "Too fast"
+	end
+	local profile = DataService.Get(player)
+	if not profile then
+		return false, "Data not loaded"
+	end
+	local coins, soldOrReason = InventoryService.Sell(profile, request)
+	if not coins then
+		return false, soldOrReason
+	end
+	profile.data.money += coins
+	syncMoney(player)
+	DataService.Replicate(player, { "stacks", "cards" })
+	InventoryService.PublishStorage(profile)
+	return true, coins, soldOrReason :: number
+end
+
 function EconomyService.Start()
 	DataService.Loaded:Connect(onLoaded)
+	Remotes.func("SellCards").OnServerInvoke = onSellCards
 
 	Remotes.event("BuyTier").OnServerEvent:Connect(onBuyTier)
 	Remotes.event("Rebirth").OnServerEvent:Connect(onRebirth)

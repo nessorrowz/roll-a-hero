@@ -141,4 +141,204 @@ function Components.bindScale(target: GuiObject, onScale: ((number) -> ())?): ()
 	end
 end
 
+-- Removes every GuiObject child (keeps layouts, padding and constraints).
+function Components.clear(parent: Instance)
+	for _, child in parent:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+end
+
+export type Modal = {
+	gui: ScreenGui,
+	panel: Frame,
+	title: TextLabel,
+	toolbar: GuiObject?, -- fixed row under the header (filters), when asked for
+	content: ScrollingFrame,
+	footer: Frame?, -- fixed row at the bottom (actions), when asked for
+}
+
+-- Full-screen modal: backdrop (sinks taps, never closes), panel with a header (title + Close), an optional fixed
+-- toolbar, a scrolling content area and an optional fixed footer. Hidden until gui.Enabled = true.
+function Components.modal(
+	name: string,
+	titleText: string,
+	displayOrder: number,
+	withToolbar: boolean,
+	withFooter: boolean,
+	onClose: () -> (),
+	parent: Instance
+): Modal
+	local gui = Instance.new("ScreenGui")
+	gui.Name = name
+	gui.ResetOnSpawn = false
+	gui.Enabled = false
+	gui.DisplayOrder = displayOrder
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+
+	local backdrop = Instance.new("TextButton")
+	backdrop.Name = "Backdrop"
+	backdrop.Text = ""
+	backdrop.AutoButtonColor = false
+	backdrop.Selectable = false
+	backdrop.Size = UDim2.fromScale(1, 1)
+	backdrop.BackgroundColor3 = Theme.colors.backdrop
+	backdrop.BackgroundTransparency = Theme.transparency.backdrop
+	backdrop.BorderSizePixel = 0
+	backdrop.Parent = gui
+
+	local panel = Instance.new("Frame")
+	panel.Name = "Panel"
+	panel.AnchorPoint = Vector2.new(0.5, 0.5)
+	panel.Position = UDim2.fromScale(0.5, 0.5)
+	panel.Size = Theme.sizes.panel
+	panel.BackgroundColor3 = Theme.colors.panel
+	panel.BorderSizePixel = 0
+	Components.corner(panel)
+	Components.stroke(panel)
+	local maxSize = Instance.new("UISizeConstraint")
+	maxSize.MaxSize = Theme.sizes.panelMaxSize
+	maxSize.Parent = panel
+	panel.Parent = gui
+
+	local pad = Theme.sizes.padding
+	local header = Instance.new("Frame")
+	header.Name = "Header"
+	header.Size = UDim2.new(1, 0, 0, Theme.sizes.headerHeight)
+	header.BackgroundColor3 = Theme.colors.header
+	header.BorderSizePixel = 0
+	Components.corner(header)
+	header.Parent = panel
+
+	local title = Instance.new("TextLabel")
+	title.Name = "Title"
+	title.BackgroundTransparency = 1
+	title.Position = UDim2.fromOffset(pad, 0)
+	title.Size = UDim2.new(1, -(Theme.sizes.closeButtonWidth + 3 * pad), 1, 0)
+	title.Font = Theme.fonts.title
+	title.TextSize = Theme.textSize.title
+	title.TextColor3 = Theme.colors.text
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.TextTruncate = Enum.TextTruncate.AtEnd
+	title.Text = titleText
+	title.Parent = header
+
+	local close = Components.button(
+		"Close",
+		"Close",
+		Theme.colors.closeButton,
+		UDim2.fromOffset(Theme.sizes.closeButtonWidth, Theme.sizes.touchTarget),
+		header
+	)
+	close.AnchorPoint = Vector2.new(1, 0.5)
+	close.Position = UDim2.new(1, -pad, 0.5, 0)
+	close.Activated:Connect(onClose)
+
+	local top = Theme.sizes.headerHeight
+	local toolbar: GuiObject? = nil
+	if withToolbar then
+		local bar = Instance.new("ScrollingFrame")
+		bar.Name = "Toolbar"
+		bar.BackgroundTransparency = 1
+		bar.BorderSizePixel = 0
+		bar.Position = UDim2.fromOffset(0, top)
+		bar.Size = UDim2.new(1, 0, 0, Theme.sizes.toolbarHeight)
+		bar.CanvasSize = UDim2.new()
+		bar.AutomaticCanvasSize = Enum.AutomaticSize.X
+		bar.ScrollingDirection = Enum.ScrollingDirection.X
+		bar.ScrollBarThickness = 0
+		local layout = Instance.new("UIListLayout")
+		layout.FillDirection = Enum.FillDirection.Horizontal
+		layout.SortOrder = Enum.SortOrder.LayoutOrder
+		layout.VerticalAlignment = Enum.VerticalAlignment.Center
+		layout.Padding = UDim.new(0, Theme.sizes.gap)
+		layout.Parent = bar
+		local barPad = Instance.new("UIPadding")
+		barPad.PaddingLeft = UDim.new(0, pad)
+		barPad.PaddingRight = UDim.new(0, pad)
+		barPad.Parent = bar
+		bar.Parent = panel
+		toolbar = bar
+		top += Theme.sizes.toolbarHeight
+	end
+
+	local bottom = 0
+	local footer: Frame? = nil
+	if withFooter then
+		local bar = Instance.new("Frame")
+		bar.Name = "Footer"
+		bar.AnchorPoint = Vector2.new(0, 1)
+		bar.Position = UDim2.fromScale(0, 1)
+		bar.Size = UDim2.new(1, 0, 0, Theme.sizes.footerHeight)
+		bar.BackgroundColor3 = Theme.colors.header
+		bar.BorderSizePixel = 0
+		Components.corner(bar)
+		local layout = Instance.new("UIListLayout")
+		layout.FillDirection = Enum.FillDirection.Horizontal
+		layout.SortOrder = Enum.SortOrder.LayoutOrder
+		layout.VerticalAlignment = Enum.VerticalAlignment.Center
+		layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+		layout.Padding = UDim.new(0, Theme.sizes.gap)
+		layout.Parent = bar
+		local barPad = Instance.new("UIPadding")
+		barPad.PaddingLeft = UDim.new(0, pad)
+		barPad.PaddingRight = UDim.new(0, pad)
+		barPad.Parent = bar
+		bar.Parent = panel
+		footer = bar
+		bottom = Theme.sizes.footerHeight
+	end
+
+	local content = Instance.new("ScrollingFrame")
+	content.Name = "Content"
+	content.BackgroundTransparency = 1
+	content.BorderSizePixel = 0
+	content.Position = UDim2.fromOffset(0, top)
+	content.Size = UDim2.new(1, 0, 1, -(top + bottom))
+	content.CanvasSize = UDim2.new()
+	content.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	content.ScrollingDirection = Enum.ScrollingDirection.Y
+	content.ScrollBarThickness = Theme.sizes.scrollBar
+	content.ElasticBehavior = Enum.ElasticBehavior.WhenScrollable
+	Components.padding(content)
+	Components.list(content)
+	content.Parent = panel
+
+	Components.bindScale(panel, function(scale: number)
+		local base = Theme.sizes.panel
+		panel.Size = UDim2.fromScale(base.X.Scale / scale, base.Y.Scale / scale)
+	end)
+
+	gui.Parent = parent
+	return { gui = gui, panel = panel, title = title, toolbar = toolbar, content = content, footer = footer }
+end
+
+-- Abbreviated money: 950, 12.3K, 4.56M, 7.89B ...
+function Components.money(n: number): string
+	local units = { "", "K", "M", "B", "T", "Qa", "Qi" }
+	local i = 1
+	while math.abs(n) >= 1000 and i < #units do
+		n /= 1000
+		i += 1
+	end
+	if i == 1 then
+		return tostring(math.floor(n))
+	end
+	return string.format(if n >= 100 then "%.0f%s" elseif n >= 10 then "%.1f%s" else "%.2f%s", n, units[i])
+end
+
+function Components.duration(seconds: number): string
+	local h = seconds // 3600
+	local m = (seconds % 3600) // 60
+	if h > 0 then
+		return string.format("%dh %02dm", h, m)
+	end
+	if m > 0 then
+		return string.format("%dm", m)
+	end
+	return string.format("%ds", math.floor(seconds))
+end
+
 return Components

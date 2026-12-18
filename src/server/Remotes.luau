@@ -14,6 +14,7 @@ local EVENTS = {
 	"PlaceCard", -- (source: string, slot: string)   source = card uid or stack key
 	"UnplaceCard", -- (slot: string)
 	"SetSetting", -- (key: string, value: any)
+	"RollOnce", -- ()   manual roll of the selected tier, gated by the player's roll interval
 	-- server -> client
 	"RollResults", -- ({ RollResult })
 	"DataSync", -- ({ [topLevelKey]: value })
@@ -24,6 +25,7 @@ local EVENTS = {
 
 local FUNCTIONS = {
 	"RerollGrade", -- (uidOrStackKey: string) -> (ok: boolean, gradeOrError: string, uid: string?)
+	"SellCards", -- ({ [stackKeyOrUid]: count }) -> (ok: boolean, coinsOrError: number | string, sold: number?)
 }
 
 local Remotes = {}

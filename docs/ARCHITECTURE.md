@@ -18,24 +18,28 @@ This file pins down the module APIs so each service can be built and reviewed on
 
 ```
 src/shared  -> ReplicatedStorage.Shared
-  Config/{Rarities,Tiers,Roles,Rebirths,Weather,Grades,Economy,Game,Monetization}.luau
+  Config/{Rarities,Tiers,Roles,Rebirths,Weather,Grades,Economy,Game,Monetization,Playtest}.luau
   Config/Generated/*.luau              (tools/export_balancing.py, one per sheet tab, never hand-edited)
   RollMath.luau                         (pure; no require): currentOdds, composeLuck, rollInterval, ...
+  CardRules.luau                        (pure; no require): storage count/limit, auto-sell keep rules, SellCards validation
+  CardValue.luau                        card income + sell price + display name (server and client use the same one)
   Util/Signal.luau
   Util/OddsFormat.luau                  (pure; no require; odds/luck text for the UI)
 src/server  -> ServerScriptService.Server
-  Main.server.luau     start order: Remotes, DataService, GamePasses, WeatherService, LuckService, EconomyService, RollService, PurchaseService
+  Main.server.luau     start order: Remotes, DataService, GamePasses, WeatherService, LuckService, EconomyService, PlotService, RollService, PurchaseService
   Remotes.luau
   Services/
     DataTemplate.luau  DataService.luau
     CardCatalog.luau   InventoryService.luau  RollService.luau  LuckService.luau
-    EconomyService.luau  WeatherService.luau
+    EconomyService.luau  WeatherService.luau  PlotService.luau
     GamePasses.luau    PurchaseService.luau
 src/client  -> StarterPlayer.StarterPlayerScripts.Client
-  Main.client.luau
-  UI/{Theme,Components,OddsPanel}.luau
+  Main.client.luau     builds the screens, forwards remotes; debug keys R/T/B (Studio / DEV_USER_IDS only)
+  State.luau           mirror of DataSync (no game state of its own) + Changed signal
+  UI/{Theme,Components,OddsPanel,Hud,Reveal,Inventory,Shop,Popup,PlotClient}.luau
 tests/*.spec.luau          (luau CLI, all run by the pre-push hook)
-  RollMath, Odds (currentOdds, 200k seeded pick, composeLuck, roll interval), OddsFormat, Characters, Generated
+  RollMath, Odds (currentOdds, 200k seeded pick, composeLuck, roll interval), OddsFormat, Characters, Generated,
+  CardRules (storage, auto-sell keep rules, SellCards validation)
 tests/studio/*.server.luau (synced only by dev.project.json)
 ```
 
@@ -51,8 +55,9 @@ GamePasses    (Config only)
 WeatherService(Config only)
 InventoryService <- DataService, CardCatalog, DataTemplate, GamePasses
 LuckService      <- DataService, WeatherService, GamePasses
-EconomyService   <- DataService, WeatherService, GamePasses, InventoryService, CardCatalog, LuckService
-RollService      <- DataService, CardCatalog, InventoryService, WeatherService, GamePasses, LuckService
+EconomyService   <- DataService, WeatherService, GamePasses, InventoryService, LuckService
+PlotService      <- DataService, GamePasses, InventoryService, CardCatalog
+RollService      <- DataService, CardCatalog, InventoryService, WeatherService, GamePasses, LuckService, EconomyService
 PurchaseService  <- DataService, RollService, GamePasses, LuckService
 ```
 
@@ -121,13 +126,30 @@ Asserts at require time that every tier rarity has >= 1 character.
 ### InventoryService (plain module, no Start)
 
 ```lua
-InventoryService.AddPull(profile, charId, tier, mutation): "stacked" | "deleted"
+InventoryService.AddPull(profile, charId, tier, mutation): ("stacked" | "sold", coins)  -- caller pays the coins
+InventoryService.Sell(profile, request): (coins?, soldCountOrReason)   -- SellCards; all or nothing
+InventoryService.StorageUsed(profile) / StorageMax(profile): number    -- 100 + 25 x Character Storage + pass
+InventoryService.PublishStorage(profile)                 -- StorageUsed / StorageMax Player attributes
+InventoryService.PlotChanged: Signal<Player>             -- PlotService rebuilds that player's stands
 InventoryService.Promote(profile, stackKey): string?     -- stack -> unique card uid; nil if cap/empty
 InventoryService.PlotCards(profile): { DataTemplate.Card }
 InventoryService.Place(profile, source: string, slot: string): (boolean, string?)
 InventoryService.Unplace(profile, slot: string): (boolean, string?)
-InventoryService.SlotCount(profile, player): number      -- Rebirths.slots + pass extra slots
+InventoryService.SlotCount(profile, player): number      -- Rebirths.slots + pass extra slots (max Game.PLOT_SLOTS;
+                                                         -- Playtest.startSlots / the /slots dev override in Studio)
 ```
+
+### PlotService (BASE-01)
+
+```lua
+PlotService.Start()             -- builds Workspace.Plots (grey boxes) unless one exists, assigns plots on join
+PlotService.Refresh(player)     -- redraws the owner sign and every stand of that player's plot
+PlotService.PlotOf(player): number?
+```
+8 plots (`Plot1..8`, each `Slot1..10` pads + `Stand1..10`, `Sign`, `Spawn`). Art can build its own `Workspace.Plots`
+with those names. Stands are server parts (everyone sees them); the owner's client handles taps (ClickDetector) and
+only sends PlaceCard / UnplaceCard. Attributes: `Player.PlotIndex`, plot `OwnerUserId`, stand `Slot`, `State`
+(`locked` / `empty` / `card`), `Uid`, `Income` (the card's own money/s, for the floating "+money").
 
 ### WeatherService
 
@@ -209,7 +231,10 @@ RollService.Interval(player, profile): number              -- auto-roll interval
                                                            -- max(1.0, 3.0 - 0.1 x RollSpeed level) / pass rollSpeedMult
 RollService.RollOnce(player, tierId): RollResult?
 RollService.GrantPaidRolls(player, n): { RollResult }
-export type RollResult = { id: string, name: string, tier: string, rarity: string, rank: number, mutation: string, kept: boolean }
+export type RollResult = { id: string, name: string, tier: string, rarity: string, rank: number, mutation: string,
+                           kept: boolean, sold: boolean, coins: number }
+-- Remote "RollOnce" (manual Roll button): one roll (x Double Roll) of the selected tier, at most once per
+-- RollService.Interval (5% slack), with auto-roll on or off.
 ```
 
 ### PurchaseService
@@ -232,6 +257,7 @@ NotProcessedYet; id 0 never matches.
   `{ source, kind = "add" | "mult", value }`, `tier` first. Odds for ANY tier (shop panel): replace the `tier` entry's
   value with that tier's `luckPower`, `RollMath.composeLuck` it, then `RollMath.currentOdds(tier, luck)`.
 - `LuckMultiplier` was removed (it assumed every bonus adds). Use `LuckBreakdown`.
+- `StorageUsed`, `StorageMax` (numbers): the storage bar. `PlotIndex` (number): the player's plot.
 
 ## Odds and rolling
 
@@ -246,8 +272,16 @@ NotProcessedYet; id 0 never matches.
 ## Gameplay notes
 
 - Placing a card already on another slot moves it; placing onto an occupied slot unplaces the old card (it stays in `cards`).
-- `autoDeleteBelowRank` never discards a mutated card or a top-rank (rank 5) pull.
-- `Game.BASE_STORAGE` / pass `extraStorage` are not enforced yet; only `MAX_UNIQUE_CARDS` (500) is.
+- **Storage** (ana, Dec 5): 100 to start, +25 per Character Storage level (350 max), + pass `extraStorage`. Every
+  inventory card counts (stack copies included); plot cards do not. Unique cards are also capped at 500.
+- **Auto-sell** (on by default, `settings.autoSell`): fresh pulls below `settings.autoSellBelowRank` (default 3 =
+  keep the tier's top 3 rarities) are sold on the spot at the normal price. Always kept: DOOMED, top-rank, and mutated
+  cards at rank >= `settings.keepMutatedFromRank` (default 2). When storage is still over the limit after a pull,
+  the lowest-value fresh card that is not always-kept is sold (also with auto-sell off). Rules: `shared/CardRules`.
+- **Selling**: `SellCards({ [stackKeyOrUid]: count })` RemoteFunction -> `(ok, coinsOrReason, sold?)`, all or
+  nothing. Rejects placed cards, counts you don't own, villain / LIMITED cards. Price: `CardValue.sellPrice` =
+  `Economy.sellPrice(card income, tier)`. Save schema 2 replaced `autoDeleteBelowRank` with these settings.
+- **BuyTier** auto-selects the bought tier.
 - `GrantPaidRolls` is capped at 1,000 per call and never saves; PurchaseService saves after granting.
 
 ## Client UI
@@ -264,8 +298,14 @@ what DataSync, the server remotes and player attributes say, and only sends requ
   at least `Theme.sizes.touchTarget` (48) px, input is `.Activated` only (no hover, no keyboard). `UIScale` only
   scales up (viewport short side / 720, clamped 1..1.5) and scale-sized frames divide by it, so nothing overflows
   and no touch target drops below 48 px.
-- **Debug input**: Main.client binds R/T/B only in Studio or for `DEV_USER_IDS` (top of Main.client.luau). The
-  temporary "Odds" button is shown to everyone until the roll HUD (2b) replaces it.
+- **Debug input**: Main.client binds R/T/B only in Studio or for `DEV_USER_IDS` (top of Main.client.luau).
+- **Screens**: `Hud` (money, luck button -> odds panel with breakdown, tier, storage bar; Auto, Roll, Odds, Cards,
+  Shop), `Reveal` (best card of a batch big, rest in a ticker; big during auto-roll only for rank >= 4 or mutated;
+  tap to skip), `Inventory` (rarity groups, tier filter, multi-select sell with confirm for graded / mutated /
+  levelled cards, auto-sell settings; `Inventory.pick(slot)` is the plot card picker), `Shop` (8 tiers, Buy /
+  Select / Odds), `Popup` (offline earnings, confirms, Notify toasts), `PlotClient` (own-plot taps, floating +money).
+- **Playtest** (`Config/Playtest.luau`, Studio / test place only): `incomeMultiplier`, `startSlots`. Chat dev
+  commands (tests/studio, Studio only): `/money n`, `/weather Aurora|clear`, `/tier Gold`, `/slots n`, `/resetdata`.
 
 ### OddsPanel (ROLL-05)
 

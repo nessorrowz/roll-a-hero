@@ -1,10 +1,12 @@
 --!strict
--- Minimal debug client (no UI art yet). Everything it shows comes from the server; it only sends requests.
+-- Client entry point. Builds the Sprint 1 screens (UI/*) and forwards server events to them. Everything shown
+-- comes from the server (DataSync -> State, Player attributes, remotes); the client only sends requests.
 --
--- Keybinds (Studio or DEV_USER_IDS only):  R = toggle auto-roll   T = cycle selected tier (unlocked only)
---                                          B = buy the next tier
--- Everyone gets a temporary "Odds" button (bottom left) that opens UI/OddsPanel for the selected tier, until the
--- roll HUD (2b) replaces it. It stays visible outside Studio: showing odds before spending is a policy requirement.
+-- Screens: Hud (money, luck, tier, storage, auto-roll, Roll, Odds, Cards, Shop), Reveal, Inventory, Shop,
+-- OddsPanel, Popup (offline earnings, confirms, toasts), PlotClient (own plot taps, floating +money).
+--
+-- Debug keybinds (Studio or DEV_USER_IDS only):  R = toggle auto-roll   T = cycle selected tier (unlocked only)
+--                                                B = buy the next tier
 --
 -- It also proves the odds disclosure for paid rolls works: whenever the server-published `Luck` attribute or the
 -- selected tier changes, it recomputes the odds with the same RollMath the server rolls with and prints them.
@@ -21,9 +23,14 @@ local Tiers = require(Config:WaitForChild("Tiers"))
 local Game = require(Config:WaitForChild("Game"))
 
 local UI = script.Parent:WaitForChild("UI")
-local Theme = require(UI:WaitForChild("Theme"))
-local Components = require(UI:WaitForChild("Components"))
 local OddsPanel = require(UI:WaitForChild("OddsPanel"))
+local Hud = require(UI:WaitForChild("Hud"))
+local Reveal = require(UI:WaitForChild("Reveal"))
+local Inventory = require(UI:WaitForChild("Inventory"))
+local Shop = require(UI:WaitForChild("Shop"))
+local Popup = require(UI:WaitForChild("Popup"))
+local PlotClient = require(UI:WaitForChild("PlotClient"))
+local State = require(script.Parent:WaitForChild("State"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local player = Players.LocalPlayer
@@ -46,6 +53,8 @@ type RollResult = {
 	rank: number,
 	mutation: string,
 	kept: boolean,
+	sold: boolean?,
+	coins: number?,
 }
 
 local MAX_ROLL_LINES = 8 -- a 100-roll purchase prints a summary instead of 100 lines
@@ -68,6 +77,10 @@ local function formatDuration(seconds: number): string
 	local m = (seconds % 3600) // 60
 	return if h > 0 then string.format("%dh %02dm", h, m) else string.format("%dm", m)
 end
+
+-- Screens (built before the first DataSync can arrive, so State.watch picks every update up).
+Hud.build({ openCards = Inventory.open, openShop = Shop.open })
+PlotClient.start()
 
 local function selectedTier(): Tiers.Tier
 	local id = mirror.selectedTier
@@ -111,9 +124,13 @@ remote("DataSync").OnClientEvent:Connect(function(payload: { [string]: any })
 		mirror[key] = value
 		table.insert(keys, key)
 	end
+	State.apply(payload)
 	table.sort(keys)
-	local money = if type(mirror.money) == "number" then abbreviate(mirror.money) else "?"
-	print(string.format("[Data] synced %s (money %s)", table.concat(keys, ", "), money))
+	-- Money syncs every second; log everything else.
+	if #keys > 1 or keys[1] ~= "money" then
+		local money = if type(mirror.money) == "number" then abbreviate(mirror.money) else "?"
+		print(string.format("[Data] synced %s (money %s)", table.concat(keys, ", "), money))
+	end
 	if tierChanged then
 		OddsPanel.setSelectedTier(selectedTier().id)
 		printOdds()
@@ -124,6 +141,8 @@ remote("RollResults").OnClientEvent:Connect(function(results: { RollResult })
 	if type(results) ~= "table" then
 		return
 	end
+	-- With auto-roll off, results come from the Roll button (or a paid pack): always reveal the best card big.
+	Reveal.show(results, mirror.autoRoll ~= true)
 	for i, r in results do
 		if i > MAX_ROLL_LINES then
 			print(string.format("[Roll] ... and %d more", #results - MAX_ROLL_LINES))
@@ -137,7 +156,7 @@ remote("RollResults").OnClientEvent:Connect(function(results: { RollResult })
 				r.rarity,
 				r.rank,
 				if r.mutation ~= "" then " [" .. r.mutation .. "]" else "",
-				if r.kept then "" else " (auto-deleted)"
+				if r.kept then "" else " (sold +" .. tostring(r.coins or 0) .. ")"
 			)
 		)
 	end
@@ -145,6 +164,14 @@ end)
 
 remote("OfflineEarnings").OnClientEvent:Connect(function(coins: number, elapsed: number)
 	print(string.format("While you were away: +%s coins (%s)", abbreviate(coins), formatDuration(elapsed)))
+	Popup.info(
+		"While you were away",
+		string.format(
+			"Your cards earned %s coins in %s.\n(Offline earnings use base income only and stop after 12 h.)",
+			abbreviate(coins),
+			formatDuration(elapsed)
+		)
+	)
 end)
 
 remote("WeatherChanged").OnClientEvent:Connect(function(weatherId: string?, endsAt: number?)
@@ -159,6 +186,7 @@ end)
 
 remote("Notify").OnClientEvent:Connect(function(message: string)
 	print("[Notify] " .. tostring(message))
+	Popup.toast(tostring(message))
 end)
 
 player:GetAttributeChangedSignal("Luck"):Connect(printOdds)
@@ -217,32 +245,9 @@ if IS_DEV then
 	ContextActionService:BindAction("DebugBuyNextTier", onBuyNextTier, false, Enum.KeyCode.B)
 end
 
--- temporary "Odds" button (replaced by the roll HUD's odds button in 2b) ------------------------------------------
-
-do
-	local gui = Instance.new("ScreenGui")
-	gui.Name = "TempOddsButton"
-	gui.ResetOnSpawn = false
-	gui.DisplayOrder = Theme.displayOrder.hud
-	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	local button = Components.button("Odds", "Odds", Theme.colors.button, Theme.sizes.oddsButton, gui)
-	button.AnchorPoint = Vector2.new(0, 1)
-	button.Position = UDim2.new(0, Theme.sizes.padding, 1, -Theme.sizes.padding)
-	Components.bindScale(button)
-	button.Activated:Connect(function()
-		local tierId = selectedTier().id
-		if OddsPanel.openTier() == tierId then
-			OddsPanel.close()
-		else
-			OddsPanel.open(tierId)
-		end
-	end)
-	gui.Parent = player:WaitForChild("PlayerGui")
-end
-
 printOdds() -- initial odds (Coal at luck 1 until the server publishes Luck and the first DataSync arrives)
 print(
 	if IS_DEV
-		then "[Client] debug client ready: R = auto-roll, T = cycle tier, B = buy next tier, Odds button"
-		else "[Client] client ready: Odds button"
+		then "[Client] client ready (debug keys: R = auto-roll, T = cycle tier, B = buy next tier)"
+		else "[Client] client ready"
 )

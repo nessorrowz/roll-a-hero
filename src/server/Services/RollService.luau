@@ -22,6 +22,7 @@ local Remotes = require(script.Parent.Parent.Remotes)
 local CardCatalog = require(script.Parent.CardCatalog)
 local DataService = require(script.Parent.DataService)
 local DataTemplate = require(script.Parent.DataTemplate)
+local EconomyService = require(script.Parent.EconomyService)
 local GamePasses = require(script.Parent.GamePasses)
 local InventoryService = require(script.Parent.InventoryService)
 local LuckService = require(script.Parent.LuckService)
@@ -29,7 +30,8 @@ local WeatherService = require(script.Parent.WeatherService)
 
 type Profile = DataService.Profile
 
--- `name` is publicName (displayName or id).
+-- `name` is publicName (displayName or id). `kept` = the pull went into storage; `sold` = it was sold on the spot
+-- (auto-sell, or the cheapest card when storage was full). `coins` = money any sale during this pull paid.
 export type RollResult = {
 	id: string,
 	name: string,
@@ -38,6 +40,8 @@ export type RollResult = {
 	rank: number,
 	mutation: string,
 	kept: boolean,
+	sold: boolean,
+	coins: number,
 }
 
 local RollService = {}
@@ -52,6 +56,7 @@ local rng = Random.new()
 
 -- Per-player state (cleared on leave).
 local accumulator: { [Player]: number } = {} -- seconds banked toward the next auto-roll
+local lastManualRoll: { [Player]: number } = {} -- os.clock() of the last accepted RollOnce
 
 -- Grades.list narrowed to RollMath's input type (Luau tables are invariant, so build the list once).
 local gradeWeights: { RollMath.GradeWeight } = {}
@@ -95,7 +100,8 @@ local function rollOne(player: Player, profile: Profile, tier: Tiers.Tier, luck:
 		end
 	end
 
-	local kept = InventoryService.AddPull(profile, charId, tier.id, mutation) == "stacked"
+	local pull, coins = InventoryService.AddPull(profile, charId, tier.id, mutation)
+	local kept = pull == "stacked"
 
 	data.stats.totalRolls += 1
 	local order = Rarities.byId[rarity].order
@@ -115,7 +121,26 @@ local function rollOne(player: Player, profile: Profile, tier: Tiers.Tier, luck:
 		rank = rank,
 		mutation = mutation,
 		kept = kept,
+		sold = not kept,
+		coins = coins,
 	}
+end
+
+-- Sends a batch of results to the client, pays out the batch's sales and publishes the changed keys.
+local function deliver(player: Player, profile: Profile, results: { RollResult })
+	if #results == 0 then
+		return
+	end
+	local coins = 0
+	for _, result in results do
+		coins += result.coins
+	end
+	if coins > 0 then
+		EconomyService.AddMoney(player, coins, "sell")
+	end
+	Remotes.event("RollResults"):FireClient(player, results)
+	DataService.Replicate(player, ROLL_KEYS)
+	InventoryService.PublishStorage(profile)
 end
 
 -- One roll of an unlocked tier. nil if the player is not loaded or the tier is locked/unknown.
@@ -144,10 +169,7 @@ function RollService.GrantPaidRolls(player: Player, n: number): { RollResult }
 	for _ = 1, count do
 		table.insert(results, rollOne(player, profile, tier, luck, false))
 	end
-	if #results > 0 then
-		Remotes.event("RollResults"):FireClient(player, results)
-		DataService.Replicate(player, ROLL_KEYS)
-	end
+	deliver(player, profile, results)
 	return results
 end
 
@@ -185,8 +207,33 @@ local function autoRollTick(player: Player, dt: number)
 	accumulator[player] = banked
 
 	-- One batch per tick per player.
-	Remotes.event("RollResults"):FireClient(player, results)
-	DataService.Replicate(player, ROLL_KEYS)
+	deliver(player, profile, results)
+end
+
+-- Manual roll button: one roll (x the Double Roll perk) of the selected tier. Gated by the same interval as
+-- auto-roll, so tapping fast cannot out-roll the timer. Works with auto-roll on or off.
+local function onRollOnce(player: Player)
+	if not Remotes.allow(player, "RollOnce", 2, 3) then
+		return
+	end
+	local profile = DataService.Get(player)
+	if not profile then
+		return
+	end
+	local now = os.clock()
+	local interval = RollService.Interval(player, profile)
+	-- 5% slack so a client tapping exactly on its own countdown is not dropped by network jitter.
+	if now - (lastManualRoll[player] or -math.huge) < interval * 0.95 then
+		return
+	end
+	lastManualRoll[player] = now
+	local tier = LuckService.selectedTier(profile)
+	local luck = LuckService.luck(player, tier.id)
+	local results: { RollResult } = {}
+	for _ = 1, math.max(1, math.floor(GamePasses.perk(player, "rollsPerTick"))) do
+		table.insert(results, rollOne(player, profile, tier, luck, true))
+	end
+	deliver(player, profile, results)
 end
 
 local function onToggleAutoRoll(player: Player, enabled: unknown)
@@ -260,17 +307,25 @@ local function onRerollGrade(player: Player, source: unknown): (boolean, string,
 	data.cards[uid].g = gradeId
 
 	DataService.Replicate(player, GRADE_KEYS)
+	InventoryService.PublishStorage(profile)
+	for _, placedUid in data.plot do
+		if placedUid == uid then
+			InventoryService.PlotChanged:Fire(player) -- a placed card's income changed
+		end
+	end
 	return true, gradeId, uid
 end
 
 function RollService.Start()
 	Remotes.event("ToggleAutoRoll").OnServerEvent:Connect(onToggleAutoRoll)
 	Remotes.event("SelectTier").OnServerEvent:Connect(onSelectTier)
+	Remotes.event("RollOnce").OnServerEvent:Connect(onRollOnce)
 	Remotes.func("RerollGrade").OnServerInvoke = onRerollGrade
 	-- Luck and its republishing (load, weather, passes, boosts) live in LuckService, started by Main.
 
 	Players.PlayerRemoving:Connect(function(player)
 		accumulator[player] = nil
+		lastManualRoll[player] = nil
 	end)
 
 	task.spawn(function()

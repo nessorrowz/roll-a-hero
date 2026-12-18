@@ -17,6 +17,10 @@ They land in `ServerScriptService.DevTests`. `default.project.json` (what gets p
 | `TestOverrides.luau` | Test-only config: the one test developer product id from the **test** experience (check 7). Never put it in `Config/Monetization.luau`. |
 | `RollDistribution.server.luau` | 100,000 Coal rolls at luck 1, compared with the Coal base weights. |
 
+Chat dev commands (Studio only, any Play mode): `/money 1e6`, `/weather Aurora`, `/weather clear`, `/tier Gold`
+(unlocks up to Gold and selects it), `/slots 5` (plot slot override), `/resetdata` (fresh save, receipts kept).
+`Config/Playtest.luau` (`incomeMultiplier`, `startSlots`) only applies in Studio or the test place.
+
 ## Before you start
 
 1. Publish the place once (File > Publish to Roblox). DataStores and purchases need a real universe.
@@ -26,7 +30,7 @@ They land in `ServerScriptService.DevTests`. `default.project.json` (what gets p
 5. To run `_G.Dev...` lines: start Play, switch the command bar to the server (the "Current: Client/Server" toggle
    on the Home/Test tab), then type into the command bar.
 
-Logs to look for: `[Server] started`, `[Client] debug client ready`, `[Data] synced ...`, `[Roll] ...`, `[Odds] ...`.
+Logs to look for: `[Server] started`, `[Plots] 8 plots ready`, `[Client] client ready`, `[Data] synced ...`, `[Roll] ...`, `[Odds] ...`.
 
 ---
 

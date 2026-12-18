@@ -22,6 +22,16 @@ Theme.colors = {
 	button = Color3.fromRGB(70, 110, 230),
 	buttonText = Color3.fromRGB(255, 255, 255),
 	closeButton = Color3.fromRGB(200, 70, 80),
+	-- HUD and screens (Sprint 1)
+	hudBar = Color3.fromRGB(28, 30, 38),
+	money = Color3.fromRGB(120, 230, 120),
+	good = Color3.fromRGB(60, 170, 90),
+	bad = Color3.fromRGB(200, 70, 80),
+	off = Color3.fromRGB(90, 94, 110),
+	selected = Color3.fromRGB(255, 200, 70),
+	locked = Color3.fromRGB(60, 62, 72),
+	storageBar = Color3.fromRGB(70, 110, 230),
+	storageFull = Color3.fromRGB(220, 90, 70),
 }
 
 Theme.transparency = {
@@ -61,6 +71,24 @@ Theme.sizes = {
 	cardColumns = 3,
 	-- "Odds" open button (temporary debug HUD)
 	oddsButton = UDim2.fromOffset(104, 48),
+	-- HUD
+	hudTopHeight = 56,
+	hudBottomHeight = 64,
+	hudButtonWidth = 96,
+	storageBarHeight = 10,
+	-- generic modal screens (inventory, shop)
+	toolbarHeight = 56,
+	footerHeight = 68,
+	cardTileSize = Vector2.new(150, 112),
+	shopRowHeight = 112,
+	-- roll reveal
+	revealCard = UDim2.fromOffset(260, 340),
+	tickerTile = UDim2.fromOffset(120, 48),
+	tickerMax = 6,
+	revealSeconds = 2.2,
+	-- popups and toasts
+	popup = UDim2.fromOffset(420, 260),
+	toastSeconds = 3,
 }
 
 -- UIScale = clamp(viewport short side / referenceShortSide, minScale, maxScale). minScale stays 1 (see header).
@@ -72,7 +100,11 @@ Theme.scale = {
 
 Theme.displayOrder = {
 	hud = 10,
-	modal = 50,
+	screen = 30, -- inventory, shop
+	reveal = 40,
+	modal = 50, -- odds panel
+	popup = 60, -- confirm, offline earnings
+	toast = 70,
 }
 
 return Theme

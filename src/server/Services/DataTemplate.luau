@@ -4,7 +4,7 @@
 
 local DataTemplate = {}
 
-DataTemplate.SCHEMA_VERSION = 1
+DataTemplate.SCHEMA_VERSION = 2
 
 -- A unique card: only exists once a card is placed on the plot, levelled or graded.
 -- c = character id, t = tier id, m = mutation id ("" = none), g = grade id ("" = none),
@@ -32,7 +32,11 @@ export type Save = {
 	potions: { [string]: number }, -- potion id -> count (later)
 	boosts: { [string]: Boost }, -- "luck", "money", ... timed boosts
 	settings: {
-		autoDeleteBelowRank: number, -- 0 = keep everything; lower-rank pulls are discarded (never mutated or top-rank)
+		-- Auto-sell (shared/CardRules.luau): fresh pulls below autoSellBelowRank are sold on the spot, except
+		-- DOOMED, top-rank, and mutated cards at rank >= keepMutatedFromRank.
+		autoSell: boolean,
+		autoSellBelowRank: number, -- 0..5 per-tier rank; default 3 keeps the tier's top 3 rarities
+		keepMutatedFromRank: number, -- 0..5; default 2 keeps mutated cards from the tier's 3rd rarity up
 		music: boolean,
 	},
 	stats: {
@@ -64,7 +68,9 @@ local function template(): Save
 		potions = {},
 		boosts = {},
 		settings = {
-			autoDeleteBelowRank = 0,
+			autoSell = true,
+			autoSellBelowRank = 3,
+			keepMutatedFromRank = 2,
 			music = true,
 		},
 		stats = {
@@ -78,10 +84,16 @@ local function template(): Save
 	}
 end
 
--- Migrations[n] upgrades a save from schema n to n + 1, in place.
--- Example for when v2 lands:
---   DataTemplate.Migrations[1] = function(save) save.newField = 0 end
+-- Migrations[n] upgrades a save from schema n to n + 1, in place. New keys are filled by reconcile afterwards.
 DataTemplate.Migrations = {} :: { [number]: (save: { [string]: any }) -> () }
+
+-- v2 (Sprint 1 selling): settings.autoDeleteBelowRank (discard) became auto-sell. Old saves get the new defaults.
+DataTemplate.Migrations[1] = function(save)
+	local settings = save.settings
+	if type(settings) == "table" then
+		settings.autoDeleteBelowRank = nil
+	end
+end
 
 -- Fresh save for a new player.
 function DataTemplate.new(): Save
