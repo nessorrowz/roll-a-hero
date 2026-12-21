@@ -16,6 +16,7 @@ local EVENTS = {
 	"SetSetting", -- (key: string, value: any)
 	"RequestSync", -- ()   client is listening: send the whole save (covers a load that finished first)
 	"RollOnce", -- ()   manual roll of the selected tier, gated by the player's roll interval
+	"BuySkill", -- (skillId: string)   next level of a skill tree skill (SkillService)
 	-- server -> client
 	"RollResults", -- ({ RollResult })
 	"DataSync", -- ({ [topLevelKey]: value })

@@ -1,6 +1,6 @@
 --!strict
 -- Roll HUD (2b, ROLL-04). Top bar: money, luck (tap: odds panel with the luck breakdown), selected tier, storage.
--- Bottom bar: auto-roll toggle, manual roll, Odds, Cards (inventory), Shop.
+-- Bottom bar: auto-roll toggle, manual roll, Odds, Cards (inventory), Shop, Upgrades.
 -- Everything shown comes from State (DataSync) and Player attributes; buttons only send requests.
 
 local Players = game:GetService("Players")
@@ -24,6 +24,7 @@ local Hud = {}
 export type Actions = {
 	openCards: () -> (),
 	openShop: () -> (),
+	openUpgrades: () -> (),
 }
 
 local function remote(name: string): RemoteEvent
@@ -137,7 +138,7 @@ function Hud.build(actions: Actions)
 	-- bottom bar -----------------------------------------------------------------------------------------------------
 	local bottom = bar("Bottom", Theme.sizes.hudBottomHeight, false, gui)
 	local fitBottom = Instance.new("UISizeConstraint")
-	fitBottom.MaxSize = Vector2.new(640, math.huge)
+	fitBottom.MaxSize = Vector2.new(760, math.huge)
 	fitBottom.Parent = bottom
 	local w = Theme.sizes.hudButtonWidth
 
@@ -182,6 +183,10 @@ function Hud.build(actions: Actions)
 	shop.LayoutOrder = 5
 	shop.TextColor3 = Theme.colors.backdrop
 	shop.Activated:Connect(actions.openShop)
+
+	local upgrades = Components.button("Upgrades", "Upgrades", Theme.colors.tile, UDim2.new(0, w, 1, 0), bottom)
+	upgrades.LayoutOrder = 6
+	upgrades.Activated:Connect(actions.openUpgrades)
 
 	-- live values ----------------------------------------------------------------------------------------------------
 	State.watch({ "money" }, function()
