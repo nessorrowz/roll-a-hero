@@ -198,6 +198,66 @@ test("Game: roll interval constants", function()
 	check(Game.SKILL.RollSpeed.perLevel == Game.ROLL_INTERVAL_STEP, "skill step")
 end)
 
+-- Tier landing (PACING v7): a Roll lands on its own tier or a lower one, then rolls rarity in the landed tier.
+local RollShop = require("../src/shared/Config/Generated/RollShop")
+local TIER_ORDER = { "Coal", "Bronze", "Silver", "Gold", "Platinum", "Emerald", "Diamond", "Obsidian" }
+
+local function landingEntries(rollId: string): { { id: string, p: number } }
+	local entries = {}
+	for landId, p in RollShop.tierLanding[rollId] do
+		table.insert(entries, { id = landId, p = p })
+	end
+	table.sort(entries, function(a, b)
+		return (table.find(TIER_ORDER, a.id) :: number) > (table.find(TIER_ORDER, b.id) :: number)
+	end)
+	return entries
+end
+
+local function chanceOf(e: { id: string, p: number }): number
+	return e.p
+end
+
+test("pickLanding: own tier first, walks down, leftovers fall to the lowest tier", function()
+	local entries = landingEntries("Silver") -- Silver 0.5102, Bronze 0.3061, Coal 0.1837
+	check(RollMath.pickLanding(entries, 0, chanceOf).id == "Silver", "u = 0")
+	check(RollMath.pickLanding(entries, 0.5, chanceOf).id == "Silver", "u = 0.5")
+	check(RollMath.pickLanding(entries, 0.52, chanceOf).id == "Bronze", "u = 0.52")
+	check(RollMath.pickLanding(entries, 0.9, chanceOf).id == "Coal", "u = 0.9")
+	check(RollMath.pickLanding(entries, 1.5, chanceOf).id == "Coal", "u past the sum")
+	check(RollMath.pickLanding(landingEntries("Coal"), 0.99, chanceOf).id == "Coal", "Coal Roll")
+end)
+
+test("tier x rarity: overall odds of every Roll sum to 1, 200k seeded draws match within 0.3 points", function()
+	local tierRow: { [string]: any } = {}
+	for _, t in RollShop.tiers do
+		tierRow[t.id] = t
+	end
+	local luck = 1.8 * 1.3 -- an Obsidian player with some boosts
+	local entries = landingEntries("Obsidian")
+	local overall: { [string]: number } = {}
+	local total = 0
+	for _, e in entries do
+		for _, row in RollMath.currentOdds(tierRow[e.id], luck) do
+			local key = e.id .. "/" .. row.rarity
+			overall[key] = e.p * row.p
+			total += e.p * row.p
+		end
+	end
+	near(total, 1, 1e-9, "overall sum")
+	local nextU = lcg(20261222)
+	local counts: { [string]: number } = {}
+	local N = 200000
+	for _ = 1, N do
+		local e = RollMath.pickLanding(entries, nextU(), chanceOf)
+		local row = RollMath.pickOdds(RollMath.currentOdds(tierRow[e.id], luck), nextU())
+		local key = e.id .. "/" .. row.rarity
+		counts[key] = (counts[key] or 0) + 1
+	end
+	for key, p in overall do
+		near((counts[key] or 0) / N * 100, p * 100, 0.3, key)
+	end
+end)
+
 print(string.format("\n%d passed, %d failed", passed, failed))
 if failed > 0 then
 	error(string.format("%d test(s) failed", failed))

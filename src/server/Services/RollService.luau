@@ -80,10 +80,19 @@ function RollService.Interval(player: Player, profile: Profile): number
 	)
 end
 
--- One roll of `tier` at `luck`, granted to the profile. `allowSave` = false suppresses the rare-pull
--- SaveNow (paid rolls: PurchaseService saves right after granting).
-local function rollOne(player: Player, profile: Profile, tier: Tiers.Tier, luck: number, allowSave: boolean): RollResult
+-- One pull from `rollTier`'s Roll at `luck`, granted to the profile. The pull first lands on a tier (the roll tier
+-- or a lower one, Tiers.landing), then rolls a rarity with the LANDED tier's odds at the same luck; the odds panel
+-- shows exactly these two steps. `allowSave` = false suppresses the rare-pull SaveNow (paid rolls:
+-- PurchaseService saves right after granting).
+local function rollOne(
+	player: Player,
+	profile: Profile,
+	rollTier: Tiers.Tier,
+	luck: number,
+	allowSave: boolean
+): RollResult
 	local data = profile.data
+	local tier = Tiers.pickLanding(rollTier.id, rng:NextNumber()).tier
 	local outcome = RollMath.pickOdds(RollMath.currentOdds(tier, luck, Game.LUCK_EXPONENT), rng:NextNumber())
 	local rank = outcome.rank
 	local rarity = outcome.rarity

@@ -233,12 +233,15 @@ local function build(): ScrollingFrame
 end
 
 -- One rarity: header with colour swatch, per-card line, mutation line (weather), card grid.
+-- `row.p` is the OVERALL chance per roll (landing chance x rarity chance); `within` = the rarity chance inside its
+-- tier, shown when the roll can land on more than one tier.
 local function raritySection(
 	parent: Instance,
 	order: number,
 	tierId: string,
 	row: OddsFormat.Odds,
-	weather: Weather.Weather?
+	weather: Weather.Weather?,
+	within: number?
 )
 	local rarity = Rarities.byId[row.rarity]
 	local color = if rarity then rarity.color else Theme.colors.textMuted
@@ -276,6 +279,15 @@ local function raritySection(
 	local rowLabel = Components.label("Odds", OddsFormat.formatRow(row.rarity, row.p), "heading", 2, head)
 	rowLabel.Size = UDim2.new(1, -(swatchSize + Theme.sizes.gap), 0, 0)
 
+	if within then
+		Components.label(
+			"Within",
+			string.format("%s of %s cards", OddsFormat.formatPercent(within), tierId),
+			"small",
+			2,
+			section
+		)
+	end
 	if #names > 0 then
 		Components.label("PerCard", capitalise(OddsFormat.formatEachCard(row.p, #names)), "body", 2, section)
 	end
@@ -335,7 +347,7 @@ local function render()
 	local selected = selectedTier()
 	local isSelected = tier.id == selected.id
 	local luck = luckFor(tier)
-	local odds = RollMath.currentOdds(tier, luck)
+	local landing = Tiers.landing(tier.id)
 	local weather = if weatherId then Weather.byId[weatherId] else nil
 
 	if titleLabel then
@@ -351,9 +363,11 @@ local function render()
 	Components.label(
 		"Intro",
 		if isSelected
-			then "Chances for your next roll. Cards within a rarity are equally likely."
+			then "Chances for your next roll. A roll first lands on a tier (yours or a lower one), then a rarity is "
+				.. "rolled with that tier's odds. Cards within a rarity are equally likely."
 			else string.format(
-				"Chances for a %s roll with your current boosts. Cards within a rarity are equally likely.",
+				"Chances for a %s roll with your current boosts. A roll first lands on a tier (this one or a lower "
+					.. "one), then a rarity is rolled with that tier's odds. Cards within a rarity are equally likely.",
 				tier.id
 			),
 		"small",
@@ -399,25 +413,58 @@ local function render()
 		line.TextColor3 = Theme.colors.weather
 	end
 
-	-- Rounding notice (policy wording, exact) before the rows so it is seen without scrolling.
+	-- Overall chance of every outcome = landing chance x rarity chance in the landed tier (the server's two steps).
+	type Section = { tierId: string, landing: number, rows: { OddsFormat.Odds }, within: { number } }
+	local sections: { Section } = {}
 	local ps: { number } = {}
 	local counts: { number } = {}
-	for i, row in odds do
-		ps[i] = row.p
-		counts[i] = #cardNames(tier.id, row.rarity)
+	for _, entry in landing do
+		local rows: { OddsFormat.Odds } = {}
+		local within: { number } = {}
+		for _, row in RollMath.currentOdds(entry.tier, luck) do
+			table.insert(rows, { rarity = row.rarity, rank = row.rank, p = entry.p * row.p })
+			within[#rows] = row.p
+			table.insert(ps, entry.p * row.p)
+			table.insert(counts, #cardNames(entry.tier.id, row.rarity))
+		end
+		table.insert(sections, { tierId = entry.tier.id, landing = entry.p, rows = rows, within = within })
 	end
+
+	-- Rounding notice (policy wording, exact) before the rows so it is seen without scrolling.
 	if OddsFormat.needsRoundingNotice(ps, counts) then
 		local notice = Components.label("RoundingNotice", OddsFormat.ROUNDING_NOTICE, "small", nextOrder(), list)
 		notice.TextColor3 = Theme.colors.notice
 	end
 
-	-- Every rarity, rarest first.
-	local rows = table.clone(odds)
-	table.sort(rows, function(a: OddsFormat.Odds, b: OddsFormat.Odds): boolean
-		return a.rank > b.rank
-	end)
-	for _, row in rows do
-		raritySection(list, nextOrder(), tier.id, row, weather)
+	-- Own tier first, then each lower tier; inside a tier every rarity, rarest first.
+	local multi = #sections > 1
+	for _, section in sections do
+		if multi then
+			Components.label(
+				"Tier_" .. section.tierId,
+				string.format("%s cards: %s of rolls", section.tierId, OddsFormat.formatPercent(section.landing)),
+				"heading",
+				nextOrder(),
+				list
+			)
+		end
+		local order_ = {}
+		for i in section.rows do
+			table.insert(order_, i)
+		end
+		table.sort(order_, function(a: number, b: number): boolean
+			return section.rows[a].rank > section.rows[b].rank
+		end)
+		for _, i in order_ do
+			raritySection(
+				list,
+				nextOrder(),
+				section.tierId,
+				section.rows[i],
+				weather,
+				if multi then section.within[i] else nil
+			)
+		end
 	end
 end
 
@@ -503,7 +550,17 @@ function OddsPanel.passPrompt(pass: { kind: "add" | "mult", value: number }): Od
 	if not sources then
 		return nil
 	end
-	return OddsFormat.passPrompt(sources, pass, selectedTier(), RollMath.currentOdds)
+	-- Overall chances: the selected tier's rarities only drop when the roll lands on that tier.
+	local tier = selectedTier()
+	local own = Tiers.landing(tier.id)[1].p
+	local function overallOdds(t: OddsFormat.TierLike, luck: number): { OddsFormat.Odds }
+		local rows = RollMath.currentOdds(t, luck)
+		for _, row in rows do
+			row.p *= own
+		end
+		return rows
+	end
+	return OddsFormat.passPrompt(sources, pass, tier, overallOdds)
 end
 
 return OddsPanel

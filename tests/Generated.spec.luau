@@ -92,7 +92,7 @@ test("RollShop: 8 tiers in order with the fields Tiers.luau reads", function()
 		eq(#tier.rarities, 6, tier.id .. " rarities")
 		eq(#tier.baseWeights, 6, tier.id .. " baseWeights")
 		eq(#tier.odds, 6, tier.id .. " odds")
-		near(sum(tier.odds), 100, 0.1, tier.id .. " odds sum") -- the sheet rounds odds for display
+		near(sum(tier.odds), 100, 0.25, tier.id .. " odds sum") -- the sheet rounds odds for display (Coal: 100.18)
 		for _, w in tier.baseWeights do
 			check(isNumber(w) and w > 0, tier.id .. " weight > 0")
 		end
@@ -105,18 +105,40 @@ test("RollShop: 8 tiers in order with the fields Tiers.luau reads", function()
 	eq(#RollShop.pacing, 8, "pacing stages")
 end)
 
-test("RollShop spot values (original or +7% price set)", function()
-	local bronze = tierById("Bronze").price
-	check(bronze == 244000 or bronze == 261000, "Bronze price " .. bronze)
-	local plus7 = bronze == 261000
-	eq(tierById("Obsidian").price, if plus7 then 36800000000 else 34400000000, "Obsidian price")
+test("RollShop spot values (PACING v7 price set, Villain 3 sheet)", function()
+	eq(tierById("Bronze").price, 250000, "Bronze price")
+	eq(tierById("Obsidian").price, 35200000000, "Obsidian price")
 	near(tierById("Obsidian").rollInterval, 1.1, 1e-9, "Obsidian interval")
-	eq(Rebirth.costs[15], if plus7 then 122000000000 else 114000000000, "rebirth 15 cost")
+	eq(Rebirth.costs[15], 232000000000, "rebirth 15 cost")
+	near(tierById("Obsidian").buyAtHours :: number, 41.9, 1e-9, "Obsidian bought at")
+	check(tierById("Coal").buyAtHours == nil, "Coal is free (no buy time)")
 end)
 
-test("RollShop: Coal odds carry the confirmed Legendary fix", function()
+test("RollShop: tier landing (PACING v7) - own tier or lower, own tier most likely, rows sum to 1", function()
+	check(string.match(RollShop.tierLandingSource, "^PACING") ~= nil, "landing source " .. RollShop.tierLandingSource)
+	for i, rollId in TIERS do
+		local row = RollShop.tierLanding[rollId]
+		check(row ~= nil, rollId .. " landing row")
+		local total, best, bestP = 0, "", -1
+		for landId, p in row do
+			local j = table.find(TIERS, landId)
+			check(j ~= nil and j <= i, rollId .. " lands on " .. landId)
+			total += p
+			if p > bestP then
+				best, bestP = landId, p
+			end
+		end
+		near(total, 1, 1e-9, rollId .. " landing sum")
+		eq(best, rollId, rollId .. " most likely lands on itself")
+	end
+	eq(RollShop.tierLanding.Coal.Coal, 1, "Coal Roll only gives Coal")
+	near(RollShop.tierLanding.Obsidian.Obsidian, 0.4068, 0.0005, "Obsidian Roll lands on Obsidian")
+	near(RollShop.tierLanding.Silver.Coal, 0.1837, 0.0005, "Silver Roll lands on Coal")
+end)
+
+test("RollShop: Coal odds carry the v7 Legendary fix", function()
 	local coal = tierById("Coal")
-	local expected = { 57.7, 25.9, 9.8, 3.8, 2.2, 0.58 }
+	local expected = { 58.1, 26.1, 9.9, 3.8, 1.7, 0.58 } -- v7: Legendary weight 1.5 so it never shows above Epic
 	for i, v in expected do
 		near(coal.odds[i], v, 1e-9, "Coal odds " .. i)
 	end
@@ -126,7 +148,7 @@ test("RollShop: sellSeconds reproduce the sell-price report within 0.1", functio
 	eq(RollShop.sellIncomeShare, 0.05, "sellIncomeShare")
 	local expected: { [string]: number } = {
 		Coal = 1.4,
-		Bronze = 2.9,
+		Bronze = 3.0, -- v7 Bronze odds (Legendary 2.3%)
 		Silver = 8.0,
 		Gold = 13.1,
 		Platinum = 22.7,
@@ -137,7 +159,7 @@ test("RollShop: sellSeconds reproduce the sell-price report within 0.1", functio
 	for id, secs in expected do
 		near(tierById(id).sellSeconds, secs, 0.1, id .. " sellSeconds")
 	end
-	local money: { [string]: number } = { Coal = 16, Bronze = 37, Silver = 101, Gold = 216, Obsidian = 9001 }
+	local money: { [string]: number } = { Coal = 16, Bronze = 36.3, Silver = 101, Gold = 216, Obsidian = 9001 }
 	for id, m in money do
 		near(tierById(id).avgCardMoney, m, 0.5, id .. " avgCardMoney")
 	end
@@ -163,12 +185,12 @@ test("Characters: 67 heroes, ids h001.., every tier rarity rollable by that tier
 	end
 end)
 
-test("Rebirth: 15 rebirths, slot 10 at rebirth 15, linear boosts", function()
+test("Rebirth: 3 base slots, slot 12 at rebirth 15, linear boosts", function()
 	eq(Rebirth.max, 15, "max")
 	eq(#Rebirth.costs, 15, "costs")
-	eq(Rebirth.slotUnlocks[15], 10, "rebirth 15 slot")
-	eq(Rebirth.slotUnlocks[1], 2, "rebirth 1 slot")
-	eq(Rebirth.baseSlots, 1, "base slots")
+	eq(Rebirth.slotUnlocks[15], 12, "rebirth 15 slot")
+	eq(Rebirth.slotUnlocks[1], 4, "rebirth 1 slot")
+	eq(Rebirth.baseSlots, 3, "base slots")
 	near(Rebirth.moneyPerRebirth, 0.1, 1e-12, "money per rebirth")
 	near(Rebirth.luckPerRebirth, 0.02, 1e-12, "luck per rebirth")
 	near(Rebirth.offline.moneyRate, 0.25, 1e-12, "offline rate")
@@ -220,7 +242,7 @@ test("Grades: sheet weights D 43 .. SSS 0.01 and Grade Luck 10 odds", function()
 	end
 end)
 
-test("SkillTree: Game.SKILL keys exist; Luck Power level 20 costs 13.1B", function()
+test("SkillTree: Game.SKILL keys exist; Luck Power level 20 costs 24.9B", function()
 	local byId: { [string]: SkillTree.Skill } = {}
 	for _, s in SkillTree.skills do
 		byId[s.id] = s
@@ -229,7 +251,7 @@ test("SkillTree: Game.SKILL keys exist; Luck Power level 20 costs 13.1B", functi
 	for _, id in { "LuckPower", "RollSpeed", "MoneyObtainment", "CharacterStorage", "GradeObtainment", "GradeLuck" } do
 		check(byId[id] ~= nil, "skill " .. id)
 	end
-	eq(byId.LuckPower.prices[20], 13100000000, "Luck Power level 20")
+	eq(byId.LuckPower.prices[20], 24900000000, "Luck Power level 20")
 	near(byId.LuckPower.perLevel, 0.05, 1e-12, "Luck Power per level")
 	near(byId.RollSpeed.perLevel, -0.1, 1e-12, "Roll Speed per level")
 	eq(byId.CharacterStorage.perLevel, 25, "storage per level")
@@ -241,8 +263,8 @@ test("Upgrades: formula constants and tier factors", function()
 	eq(Upgrades.maxLevel, 100, "max level")
 	eq(Upgrades.costBase, 90, "cost base")
 	near(Upgrades.costGrowth, 1.06, 1e-12, "cost growth")
-	near(Upgrades.tierFactor.Coal, 2.2, 1e-12, "Coal factor")
-	near(Upgrades.tierFactor.Obsidian, 4.9, 1e-12, "Obsidian factor")
+	near(Upgrades.tierFactor.Coal, 2.11, 1e-12, "Coal factor")
+	near(Upgrades.tierFactor.Obsidian, 9.31, 1e-12, "Obsidian factor")
 end)
 
 test("Raids: 5 towers, Tower 5 boss ATK 315,293 HP 14,021,472, drops resolve", function()

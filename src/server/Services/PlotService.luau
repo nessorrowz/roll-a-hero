@@ -149,12 +149,12 @@ local function buildPlot(index: number, origin: CFrame, parent: Instance): Model
 	spawnPart.CanCollide = false
 	spawnPart.CanQuery = false
 
-	-- Two rows of five pads, row 1 nearest the street.
+	-- Two rows of pads (six each at 12 slots), row 1 nearest the street.
 	local perRow = math.ceil(Game.PLOT_SLOTS / 2)
 	for slot = 1, Game.PLOT_SLOTS do
 		local row = if slot <= perRow then 0 else 1
 		local column = (slot - 1) % perRow
-		local x = (column - (perRow - 1) / 2) * 10
+		local x = (column - (perRow - 1) / 2) * 9 -- 6 pads x 9 studs fit the 56-stud base
 		local z = -12 + row * 16
 		local pad = part("Slot" .. slot, PAD_SIZE, origin * CFrame.new(x, 1.2, z), COLORS.pad, model)
 		pad:SetAttribute("Slot", slot)

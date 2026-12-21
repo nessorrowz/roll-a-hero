@@ -62,11 +62,16 @@ CHAR_IDS = ROOT / "tools/character_ids.json"
 CARD_IDS = ROOT / "tools/card_ids.json"
 ECONOMY = ROOT / "src/shared/Config/Economy.luau"
 
-# Known price sets for the spot checks: the sheet as it was, and the +7% prices decided on Dec 5.
+# Known price sets for the spot checks: the sheet as it was, the +7% prices decided on Dec 5, and PACING v7
+# (Dec 20: 3 starting slots growing to 12, lower-tier drops, prices re-fitted per stage).
 PRICE_SETS = {
-    "original": {"Bronze": 244_000, "Obsidian": 34_400_000_000, "rebirth15": 114_000_000_000},
-    "+7%": {"Bronze": 261_000, "Obsidian": 36_800_000_000, "rebirth15": 122_000_000_000},
-}
+    "original": {"Bronze": 244_000, "Obsidian": 34_400_000_000, "rebirth15": 114_000_000_000, "slot15": 10,
+                 "luck20": 13_100_000_000},
+    "+7%": {"Bronze": 261_000, "Obsidian": 36_800_000_000, "rebirth15": 122_000_000_000, "slot15": 10,
+            "luck20": 13_100_000_000},
+    "v7": {"Bronze": 250_000, "Obsidian": 35_200_000_000, "rebirth15": 232_000_000_000, "slot15": 12,
+           "luck20": 24_900_000_000},
+}  # fmt: skip
 
 NOTES = []  # sheet inconsistencies found while exporting (printed at the end, never fatal)
 
@@ -250,6 +255,55 @@ def characters_luau(chars, tiers):
 # ==================================================================================================
 
 
+def buy_at_hours(shop, r):
+    """Hours played when a typical player buys this Roll ('-' for the free tier). Sheets before PACING v7 have no
+    such column (they had 'Price in minutes of previous-tier income' instead): nil then."""
+    if L.norm("Typical player buys it at (hours played)") not in shop.cols:
+        return None
+    v, where = shop.cell(r, "Typical player buys it at (hours played)")
+    secs = L.duration(v, where, dash=True)
+    return None if secs is None else round(secs / 3600, 2)
+
+
+def read_tier_landing(wb, ids):
+    """PACING v7: which tier a pulled card comes from, per Roll. Row = the Roll's tier, columns = landing tiers.
+    Returns {rollTier: {landTier: p}} with p summing to 1, or None for a sheet without the tab (own tier only)."""
+    tab = next((n for n in wb.sheetnames if n.upper().startswith("PACING V")), None)
+    if tab is None:
+        note("no PACING tab: every Roll lands on its own tier only")
+        return None, None
+    ws = wb[tab]
+    t = L.find_table(ws, ["Roll"] + ids, after="TIER LANDING CHANCE PER ROLL")
+    out = {}
+    for r in t.rows:
+        name, where = t.cell(r, "Roll")
+        m = re.fullmatch(r"(\w+) Roll", str(name).strip())
+        if not m or m.group(1) not in ids:
+            raise ExportError(f"{where}: expected '<Tier> Roll', got {name!r}")
+        roll = m.group(1)
+        k = ids.index(roll)
+        row = {}
+        for j, land in enumerate(ids):
+            v, w = t.cell(r, land)
+            if j > k:
+                if not L.is_blank(v):
+                    raise ExportError(f"{w}: a {roll} Roll cannot land on the higher tier {land}")
+                continue
+            p = L.number(v, w)
+            if not 0 < p < 1 + 1e-9:
+                raise ExportError(f"{w}: landing chance {p} is not in (0, 1]")
+            row[land] = p
+        total = sum(row.values())
+        if abs(total - 1) > 0.002:
+            raise ExportError(f"{tab} row {r}: {roll} Roll landing chances add up to {total:.4f}, not 1")
+        if max(row, key=row.get) != roll:
+            note(f"{tab} row {r}: the {roll} Roll is not most likely to land on its own tier")
+        out[roll] = {land: p / total for land, p in row.items()}
+    if set(out) != set(ids):
+        raise ExportError(f"{tab}: tier landing rows {sorted(out)} != tiers {sorted(ids)}")
+    return out, tab
+
+
 def read_roll_shop(wb):
     ws = wb["ROLL SHOP"]
     shop = L.find_table(
@@ -270,7 +324,7 @@ def read_roll_shop(wb):
                 "price": L.price(*shop.cell(r, "Shop price (coins)")),
                 "rollInterval": L.duration(*shop.cell(r, "Roll interval at that stage")),
                 "rollsPerHour": L.number(*shop.cell(r, "Rolls per hour")),
-                "priceTime": L.duration(*shop.cell(r, "Price in minutes of previous-tier income"), dash=True),
+                "buyAtHours": buy_at_hours(shop, r),
                 "firstTopTime": L.duration(*shop.cell(r, "First top-rarity card")),
                 "fiveTopTime": L.duration(*shop.cell(r, "5 top-rarity cards")),
                 "_row": r,
@@ -415,7 +469,7 @@ export type Tier = {
 	price: number, -- coins; 0 = free
 	rollInterval: number, -- seconds: the AVERAGE interval at this stage (feeds sellSeconds, not the roll loop)
 	rollsPerHour: number,
-	priceTime: number?, -- seconds of previous-tier income the price costs (nil for the free tier)
+	buyAtHours: number?, -- hours played when a typical player buys this Roll (nil: free tier, or an old sheet)
 	firstTopTime: number, -- seconds to the first top-rarity card
 	fiveTopTime: number, -- seconds to five top-rarity cards
 	rarities: { string }, -- 6 entries, per-tier rank 0..5
@@ -444,6 +498,10 @@ export type RollShop = {
 	baseWeightsSource: string,
 	sellIncomeShare: number, -- the Economy.sellIncomeShare sellSeconds was computed with
 	budgetSplit: { roll: number, rebirths: number, upgrades: number, skills: number },
+	tierLandingSource: string, -- the PACING tab the landing table came from
+	-- tierLanding[rollTier][landTier] = chance a card pulled with a rollTier Roll comes from landTier. Only the
+	-- roll tier and the tiers below it appear; each row sums to 1. Rarity is then rolled with landTier's odds.
+	tierLanding: { [string]: { [string]: number } },
 	tiers: { Tier },
 	pacing: { Stage },
 }
@@ -521,8 +579,15 @@ def export_rebirth(wb, tier_ids):
         }
     if set(modes) != {"online", "offline"}:
         raise ExportError("REBIRTH: AFK AND OFFLINE INCOME table needs an Online and a Fully offline row")
-    rules = L.find_cell(ws, "Each rebirth resets money")
+    # the rules note moved from its own cell into the intro line in PACING v7, so search by content
+    hits = [c for row in ws.iter_rows() for c in row if isinstance(c.value, str) and "Max rebirth at launch" in c.value]
+    if len(hits) != 1:
+        raise ExportError(f"REBIRTH: expected one note with 'Max rebirth at launch', found {len(hits)}")
+    rules = hits[0]
     where = f"REBIRTH!{rules.coordinate}"
+    m = re.search(r"start with (\d+) base slots", rules.value)
+    if m and int(m.group(1)) != base_slots:
+        raise ExportError(f"{where}: says {m.group(1)} base slots, but the first unlock implies {base_slots}")
     max_rebirth = int(L.search(r"Max rebirth at launch: (\d+)", rules.value, where, "max rebirth").group(1))
     if max_rebirth != len(costs):
         note(f"{where}: says max rebirth {max_rebirth} but the table has {len(costs)} rows")
@@ -948,32 +1013,26 @@ def export_upgrades(wb, tier_ids):
         )
 
     rt = L.find_table(
-        ws,
-        ["Tier", "Reference card money/s", "Cost to level 25", "Cost to level 50", "Cost to level 100"]
-        + ["Level 100 cost in minutes of that tier's income"],
+        ws, ["Tier", "Reference card money/s", "Cost to level 25", "Cost to level 50", "Cost to level 100"]
     )
+    # PACING v7 dropped the 'Level 100 cost in minutes' column (replaced by 'Price change vs v6'): optional
+    t100_head = "Level 100 cost in minutes of that tier's income"
+    has_t100 = L.norm(t100_head) in rt.cols
     refs = []
     for r in rt.rows:
         tid = str(rt.value(r, "Tier")).strip()
         if tid not in tier_ids:
             raise ExportError(f"{rt.ref(r, 'Tier')}: unknown tier {tid!r}")
-        t100, where = rt.cell(r, "Level 100 cost in minutes of that tier's income")
-        refs.append(
-            {
-                "tier": tid,
-                "cardMoney": L.number(*rt.cell(r, "Reference card money/s")),
-                "costTo25": L.number(*rt.cell(r, "Cost to level 25")),
-                "costTo50": L.number(*rt.cell(r, "Cost to level 50")),
-                "costTo100": L.number(*rt.cell(r, "Cost to level 100")),
-                "level100Time": L.duration(t100, where),
-            }
-        )
-    if any(
-        isinstance(rt.value(r, "Level 100 cost in minutes of that tier's income"), str)
-        and str(rt.value(r, "Level 100 cost in minutes of that tier's income")).strip().endswith("h")
-        for r in rt.rows
-    ):
-        note("CARD UPGRADES: column 'Level 100 cost in minutes of that tier's income' holds hours ('86.2 h')")
+        ref = {
+            "tier": tid,
+            "cardMoney": L.number(*rt.cell(r, "Reference card money/s")),
+            "costTo25": L.number(*rt.cell(r, "Cost to level 25")),
+            "costTo50": L.number(*rt.cell(r, "Cost to level 50")),
+            "costTo100": L.number(*rt.cell(r, "Cost to level 100")),
+        }
+        if has_t100:
+            ref["level100Time"] = L.duration(*rt.cell(r, t100_head))
+        refs.append(ref)
     return {
         "maxLevel": max_level,
         "incomeGain": income_gain,
@@ -999,7 +1058,7 @@ export type ReferenceCard = {
 	costTo25: number,
 	costTo50: number,
 	costTo100: number,
-	level100Time: number, -- seconds of that tier's income
+	level100Time: number?, -- seconds of that tier's income (sheets before PACING v7 only)
 }
 
 export type Upgrades = {
@@ -1896,6 +1955,7 @@ def spot_checks(roll_shop, rebirth, grades, raids, skills):
     failures = []
     if price_set is None:
         failures.append(f"Bronze price {bronze} is neither 244,000 nor 261,000")
+        failures[-1] = f"Bronze price {bronze} matches no known price set ({', '.join(PRICE_SETS)})"
         price_set = "original"
     expect = PRICE_SETS[price_set]
     boss = [s for s in raids["towers"][4]["stages"] if s["id"] == "Boss"][0]
@@ -1906,11 +1966,11 @@ def spot_checks(roll_shop, rebirth, grades, raids, skills):
         ("Obsidian price", tiers["Obsidian"]["price"], expect["Obsidian"]),
         ("Obsidian interval", tiers["Obsidian"]["rollInterval"], 1.1),
         ("Rebirth 15 cost", rebirth["costs"][14], expect["rebirth15"]),
-        ("Rebirth 15 unlocks slot", rebirth["slotUnlocks"].get(15), 10),
+        ("Rebirth 15 unlocks slot", rebirth["slotUnlocks"].get(15), expect["slot15"]),
         ("Grade D weight", [g for g in grades["grades"] if g["id"] == "D"][0]["weight"], 43),
         ("Tower 5 boss ATK", boss_unit["attack"], 315_293),
         ("Tower 5 boss HP", boss_unit["hp"], 14_021_472),
-        ("Luck Power level 20 price", luck["prices"][19], 13_100_000_000),
+        ("Luck Power level 20 price", luck["prices"][19], expect["luck20"]),
     ]
     lines = []
     for label, got, want in checks:
@@ -1978,6 +2038,9 @@ def main(argv):
     chars, _, fixes, rarity_order = export_characters(wb, tier_ids, tier_rarities, char_ids)
     share = read_sell_share()
     roll_shop = build_roll_shop(shop_tiers, odds_rows, pacing, exponent, split, has_assumed, chars, share)
+    landing, landing_tab = read_tier_landing(wb, tier_ids)
+    roll_shop["tierLandingSource"] = landing_tab or "none (own tier only)"
+    roll_shop["tierLanding"] = landing or {t: {t: 1} for t in tier_ids}
     rebirth = export_rebirth(wb, tier_ids)
     weather = export_weather(wb)
     grades = export_grades(wb)
@@ -2011,6 +2074,7 @@ def main(argv):
                 "sellSeconds[t] = s / (1 - s) x pacing incomePerSecond x rollInterval / avgCardMoney, with",
                 "s = sellIncomeShare (Config/Economy.luau) and avgCardMoney = sum over rarities of",
                 "p(rarity) x mean Money of that tier's cards of that rarity.",
+                "tierLanding comes from the PACING tab (a Roll lands on its own tier or a lower one).",
             ],
             ROLL_SHOP_TYPES,
             "RollShop",

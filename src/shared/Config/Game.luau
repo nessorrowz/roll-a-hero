@@ -21,7 +21,7 @@ return table.freeze({
 	-- inventory
 	MAX_UNIQUE_CARDS = 500,
 	BASE_STORAGE = 100, -- decided by ana (Dec 5); Character Storage skill adds 25 per level, max 350 (SKILL TREE)
-	PLOT_SLOTS = 10, -- slot positions built on every plot; the unlocked count comes from InventoryService.SlotCount
+	PLOT_SLOTS = 12, -- slot positions built on every plot (sheet: REBIRTH, slot 12 at rebirth 15); unlocked count: InventoryService.SlotCount
 
 	-- card upgrades (sheet: CARD UPGRADES)
 	MAX_CARD_LEVEL = 100,

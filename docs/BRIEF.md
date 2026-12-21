@@ -59,7 +59,7 @@ Run `python3 tools/export_balancing.py Game_Character_Balancing.xlsx`. It reads 
 
 Hand-written config (from the sheet, already corrected):
 
-**Tiers (ROLL SHOP).** A tier's roll only gives that tier's cards.
+**Tiers (ROLL SHOP).** A tier is a cap, not a pool: a tier's Roll gives cards of that tier or any lower tier (PRD). Each pull first lands on a tier (PACING v7 "TIER LANDING CHANCE PER ROLL": own tier most likely, each lower tier 0.6x the one above, e.g. an Obsidian Roll lands on Obsidian 40.68%), then rolls a rarity with the landed tier's odds. The odds panel shows both steps.
 
 | Tier | Luck power | Price | Roll interval | 6 rarities (rank 0..5) | Odds at stage-average luck |
 |---|---|---|---|---|---|

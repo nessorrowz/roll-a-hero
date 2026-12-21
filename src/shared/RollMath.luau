@@ -79,6 +79,21 @@ function RollMath.currentOdds(
 	return odds
 end
 
+-- Tier landing (a Roll lands on its own tier or a lower one): entry of `entries` (own tier first, p summing to 1)
+-- picked by u in [0, 1); `chance(entry)` = its landing chance. Rounding leftovers fall to the last (lowest) entry.
+-- Config/Tiers.pickLanding calls this.
+function RollMath.pickLanding<T>(entries: { T }, u: number, chance: (T) -> number): T
+	assert(#entries > 0, "RollMath.pickLanding: no entries")
+	local acc = 0
+	for _, entry in entries do
+		acc += chance(entry)
+		if u < acc then
+			return entry
+		end
+	end
+	return entries[#entries]
+end
+
 -- Entry of currentOdds output picked by u in [0, 1). Same walk and fallback as pick().
 function RollMath.pickOdds(odds: { OddsEntry }, u: number): OddsEntry
 	local acc = 0

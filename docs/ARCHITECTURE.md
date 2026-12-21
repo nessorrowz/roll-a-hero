@@ -11,7 +11,8 @@ This file pins down the module APIs so each service can be built and reviewed on
 - Sheet (working) names are never exported into the game; characters have opaque ids (`h001`...). Use `displayName or id` in anything player-facing.
 - All save-table keys are strings.
 - Paid rolls show odds: the server publishes the `Luck` (and `LuckBreakdown`) Player attributes; the roll and every
-  odds display call the ONE odds function `RollMath.currentOdds`.
+  odds display call the ONE odds function `RollMath.currentOdds`. A pull first lands on a tier (`Tiers.pickLanding`:
+  own tier or lower, from `Generated.RollShop.tierLanding`), then rolls rarity with the landed tier's odds.
 - Grade rerolls are never sold for Robux.
 
 ## Layout
@@ -20,7 +21,7 @@ This file pins down the module APIs so each service can be built and reviewed on
 src/shared  -> ReplicatedStorage.Shared
   Config/{Rarities,Tiers,Roles,Rebirths,Weather,Grades,Economy,Game,Monetization,Playtest}.luau
   Config/Generated/*.luau              (tools/export_balancing.py, one per sheet tab, never hand-edited)
-  RollMath.luau                         (pure; no require): currentOdds, composeLuck, rollInterval, ...
+  RollMath.luau                         (pure; no require): currentOdds, pickLanding, composeLuck, rollInterval, ...
   CardRules.luau                        (pure; no require): storage count/limit, auto-sell keep rules, SellCards validation
   CardValue.luau                        card income + sell price + display name (server and client use the same one)
   Util/Signal.luau
@@ -38,7 +39,7 @@ src/client  -> StarterPlayer.StarterPlayerScripts.Client
   State.luau           mirror of DataSync (no game state of its own) + Changed signal
   UI/{Theme,Components,OddsPanel,Hud,Reveal,Inventory,Shop,Popup,PlotClient}.luau
 tests/*.spec.luau          (luau CLI, all run by the pre-push hook)
-  RollMath, Odds (currentOdds, 200k seeded pick, composeLuck, roll interval), OddsFormat, Characters, Generated,
+  RollMath, Odds (currentOdds, 200k seeded pick, tier landing x rarity, composeLuck, roll interval), OddsFormat, Characters, Generated,
   CardRules (storage, auto-sell keep rules, SellCards validation)
 tests/studio/*.server.luau (synced only by dev.project.json)
 ```
@@ -72,7 +73,7 @@ Services keep reading the hand-written wrappers, whose public shape did not chan
 
 | Wrapper | Reads | Adds (not in the sheet) |
 |---|---|---|
-| `Tiers` (`list`, `byId`, `TOP_RANK`, `rankOf`) | `Generated.RollShop.tiers` | `TOP_RANK` |
+| `Tiers` (`list`, `byId`, `TOP_RANK`, `rankOf`, `landing`, `pickLanding`) | `Generated.RollShop.tiers`, `.tierLanding` | `TOP_RANK` |
 | `Rebirths` (`MAX`, `MONEY_PER_REBIRTH`, `LUCK_PER_REBIRTH`, `BASE_SLOTS`, `costs`, `slotUnlocks`, functions) | `Generated.Rebirth` | the functions |
 | `Weather` (`list`, `byId`, `mutations`, `MUTATION_RANK_MULT`, `DOOMED`, `NONE`, `SLOT_HOURS`, `DOOMSDAY_WARNING`) | `Generated.Weather` | mutation ids saved on cards (`Doomed`, `BloodMoon`, ...) |
 | `Grades` (`list`, `byId`, `LUCK_PER_LEVEL`, `MAX_LUCK_LEVEL`, `UNGRADED_INCOME`) | `Generated.Grades`, `Generated.SkillTree` (Grade Luck) | `luckBoosted` from the Grade Luck targets |
@@ -146,7 +147,7 @@ PlotService.Start()             -- builds Workspace.Plots (grey boxes) unless on
 PlotService.Refresh(player)     -- redraws the owner sign and every stand of that player's plot
 PlotService.PlotOf(player): number?
 ```
-8 plots (`Plot1..8`, each `Slot1..10` pads + `Stand1..10`, `Sign`, `Spawn`). Art can build its own `Workspace.Plots`
+8 plots (`Plot1..8`, each `Slot1..12` pads + `Stand1..12`, `Sign`, `Spawn`). Art can build its own `Workspace.Plots`
 with those names. Stands are server parts (everyone sees them); the owner's client handles taps (ClickDetector) and
 only sends PlaceCard / UnplaceCard. Attributes: `Player.PlotIndex`, plot `OwnerUserId`, stand `Slot`, `State`
 (`locked` / `empty` / `card`), `Uid`, `Income` (the card's own money/s, for the floating "+money").
