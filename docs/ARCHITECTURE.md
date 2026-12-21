@@ -23,6 +23,7 @@ src/shared  -> ReplicatedStorage.Shared
   Config/Generated/*.luau              (tools/export_balancing.py, one per sheet tab, never hand-edited)
   RollMath.luau                         (pure; no require): currentOdds, pickLanding, composeLuck, rollInterval, ...
   CardRules.luau                        (pure; no require): storage count/limit, auto-sell keep rules, SellCards validation
+  WeatherSchedule.luau                  (pure; no require): daily UTC weather schedule (forDay, at, nextWindow, pendingDoomsday)
   CardValue.luau                        card income + sell price + display name (server and client use the same one)
   Util/Signal.luau
   Util/OddsFormat.luau                  (pure; no require; odds/luck text for the UI)
@@ -75,7 +76,7 @@ Services keep reading the hand-written wrappers, whose public shape did not chan
 |---|---|---|
 | `Tiers` (`list`, `byId`, `TOP_RANK`, `rankOf`, `landing`, `pickLanding`) | `Generated.RollShop.tiers`, `.tierLanding` | `TOP_RANK` |
 | `Rebirths` (`MAX`, `MONEY_PER_REBIRTH`, `LUCK_PER_REBIRTH`, `BASE_SLOTS`, `costs`, `slotUnlocks`, functions) | `Generated.Rebirth` | the functions |
-| `Weather` (`list`, `byId`, `mutations`, `MUTATION_RANK_MULT`, `DOOMED`, `NONE`, `SLOT_HOURS`, `DOOMSDAY_WARNING`) | `Generated.Weather` | mutation ids saved on cards (`Doomed`, `BloodMoon`, ...) |
+| `Weather` (`list`, `byId`, `mutations`, `mutationLabel`, `MUTATION_RANK_MULT`, `DOOMED`, `NONE`, `ENABLED`, `DOOMSDAY_ID`, `SLOT_HOURS`, `DOOMSDAY_WARNING`) | `Generated.Weather` | mutation ids saved on cards (`Doomed`, `BloodMoon`, ...), `ENABLED` (weathers the schedule may pick) |
 | `Grades` (`list`, `byId`, `LUCK_PER_LEVEL`, `MAX_LUCK_LEVEL`, `UNGRADED_INCOME`) | `Generated.Grades`, `Generated.SkillTree` (Grade Luck) | `luckBoosted` from the Grade Luck targets |
 | `Economy` (`sellIncomeShare`, `sellSeconds`, `sellPrice(cardIncome, tierId)`) | `Generated.RollShop` (`sellSeconds` per tier) | `sellIncomeShare = 0.05` (the export reads it) |
 
@@ -157,10 +158,17 @@ only sends PlaceCard / UnplaceCard. Attributes: `Player.PlotIndex`, plot `OwnerU
 ```lua
 WeatherService.Start()
 WeatherService.active(): Weather.Weather?
-WeatherService.setActive(id: string?, duration: number?)  -- testing; fires Changed + Remotes "WeatherChanged"
+WeatherService.setActive(id: string?, duration: number?)  -- manual override (/weather); nil clears the current window
 WeatherService.Changed: Signal<(Weather.Weather?)>
 WeatherService.endsAt(): number?                        -- os.time() the active weather ends
+WeatherService.today(): { WeatherSchedule.Window }      -- today's UTC schedule (dev tools)
 ```
+
+A 1 s tick applies `WeatherSchedule.at(Generated.Weather, os.time(), Weather.ENABLED)` (rules in the
+WeatherSchedule header: 12 UTC-aligned 2 h slots, a per-day shuffle seeded from the UTC day number so every server
+agrees, 30-min weathers at slot start, 2 Doomsdays per day in the last hour of a slot, which preempt any overlap)
+and fires `Notify` to everyone `DOOMSDAY_WARNING` s before each Doomsday. Doomsday mutation chance: `chanceLowest`
+at rank 0, `chanceTop` at the top rank (`Weather.mutationChanceTop`, `RollMath.mutationChance(..., top)`).
 
 ### GamePasses (plain module, Start hooks PlayerAdded)
 

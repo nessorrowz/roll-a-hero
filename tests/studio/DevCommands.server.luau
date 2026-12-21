@@ -3,7 +3,7 @@
 -- does nothing outside Studio even if someone syncs it by mistake.
 --
 -- Three ways to use it during Play:
---   1. Chat:  /money 1e6   /weather Aurora   /weather clear   /tier Gold   /slots 5   /resetdata
+--   1. Chat:  /money 1e6   /weather Aurora   /weather clear   /weather schedule   /tier Gold   /slots 5   /resetdata
 --   2. Command bar (Server view):  _G.Dev.setWeather("Doomsday")   _G.Dev.giveMoney(1e9)   _G.Dev.forceSaveFail(true)
 --   3. Properties panel: select ServerScriptService.DevTests.DevCommands and tick the `ForceSaveFail` attribute.
 -- See tests/studio/README.md for the acceptance checks that use these.
@@ -55,6 +55,25 @@ local Dev = {}
 function Dev.setWeather(weatherId: string?, duration: number?)
 	WeatherService.setActive(weatherId, duration)
 	print("[Dev] weather ->", weatherId)
+end
+
+-- Prints today's weather schedule (UTC), the same on every server.
+function Dev.weatherSchedule()
+	local function hhmm(t: number): string
+		return os.date("!%H:%M", t) :: string
+	end
+	print("[Dev] weather schedule today (UTC):")
+	for _, w in WeatherService.today() do
+		print(
+			string.format(
+				"  %s-%s  %s%s",
+				hhmm(w.startsAt),
+				hhmm(w.endsAt),
+				w.id,
+				if w.warnAt then " (warning " .. hhmm(w.warnAt) .. ")" else ""
+			)
+		)
+	end
 end
 
 function Dev.giveMoney(amount: number, who: (Player | string)?)
@@ -163,7 +182,11 @@ local function onChatted(player: Player, message: string)
 			assert(amount and amount >= 0, "usage: /money <amount>")
 			Dev.giveMoney(amount, player)
 		elseif command == "weather" then
-			Dev.setWeather(if arg == "" or string.lower(arg) == "clear" then nil else arg)
+			if string.lower(arg) == "schedule" then
+				Dev.weatherSchedule()
+			else
+				Dev.setWeather(if arg == "" or string.lower(arg) == "clear" then nil else arg)
+			end
 		elseif command == "tier" then
 			Dev.tier(arg, player)
 		elseif command == "slots" then
@@ -202,6 +225,6 @@ end)
 -- selene: allow(global_usage)
 _G.Dev = Dev
 print(
-	"[Dev] Studio dev commands ready: _G.Dev.setWeather / giveMoney / forceSaveFail / saveNow / receipts"
+	"[Dev] Studio dev commands ready: _G.Dev.setWeather / weatherSchedule / giveMoney / forceSaveFail / saveNow / receipts"
 		.. " / setTestProduct / luck / tier / slots / resetData; chat: /money /weather /tier /slots /resetdata"
 )

@@ -293,7 +293,12 @@ local function raritySection(
 	end
 
 	if weather then
-		local chance = RollMath.mutationChance(weather.mutationChance, row.rank, Weather.MUTATION_RANK_MULT)
+		local chance = RollMath.mutationChance(
+			weather.mutationChance,
+			row.rank,
+			Weather.MUTATION_RANK_MULT,
+			weather.mutationChanceTop
+		)
 		local mutation = Components.label(
 			"Mutation",
 			string.format(

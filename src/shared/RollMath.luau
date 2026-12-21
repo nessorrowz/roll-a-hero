@@ -119,7 +119,12 @@ function RollMath.pick(probs: { number }, u: number): number
 end
 
 -- Mutation chance for a card of per-tier rank (0-based). rankMult[rank + 1].
-function RollMath.mutationChance(base: number, rank: number, rankMult: { number }): number
+-- `top` (optional) replaces the result at the top rank (the last multiplier): Doomsday's sheet gives its own
+-- top-rarity chance (EXCLUSIVE DOOMSDAY chanceTop) instead of base x the last multiplier.
+function RollMath.mutationChance(base: number, rank: number, rankMult: { number }, top: number?): number
+	if top ~= nil and rank >= #rankMult - 1 then
+		return top
+	end
 	return base * (rankMult[rank + 1] or rankMult[#rankMult])
 end
 

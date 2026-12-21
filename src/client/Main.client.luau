@@ -30,6 +30,7 @@ local Inventory = require(UI:WaitForChild("Inventory"))
 local Shop = require(UI:WaitForChild("Shop"))
 local Popup = require(UI:WaitForChild("Popup"))
 local PlotClient = require(UI:WaitForChild("PlotClient"))
+local WeatherBanner = require(UI:WaitForChild("WeatherBanner"))
 local State = require(script.Parent:WaitForChild("State"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -81,6 +82,7 @@ end
 -- Screens (built before the first DataSync can arrive, so State.watch picks every update up).
 Hud.build({ openCards = Inventory.open, openShop = Shop.open })
 PlotClient.start()
+WeatherBanner.build()
 
 local function selectedTier(): Tiers.Tier
 	local id = mirror.selectedTier
@@ -176,6 +178,7 @@ end)
 
 remote("WeatherChanged").OnClientEvent:Connect(function(weatherId: string?, endsAt: number?)
 	OddsPanel.setWeather(if type(weatherId) == "string" then weatherId else nil, endsAt)
+	WeatherBanner.set(if type(weatherId) == "string" then weatherId else nil, endsAt)
 	if weatherId then
 		local left = if endsAt then formatDuration(math.max(0, endsAt - os.time())) else "?"
 		print(string.format("[Weather] %s is active (%s left)", weatherId, left))

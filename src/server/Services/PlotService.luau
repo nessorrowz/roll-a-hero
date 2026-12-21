@@ -19,6 +19,7 @@ local Game = require(Shared.Config.Game)
 local Rarities = require(Shared.Config.Rarities)
 local Rebirths = require(Shared.Config.Rebirths)
 local CardValue = require(Shared.CardValue)
+local Weather = require(Shared.Config.Weather)
 
 local CardCatalog = require(script.Parent.CardCatalog)
 local DataService = require(script.Parent.DataService)
@@ -310,7 +311,7 @@ function PlotService.Refresh(player: Player)
 				table.insert(tags, stats.rarity)
 			end
 			if card.m ~= "" then
-				table.insert(tags, card.m)
+				table.insert(tags, Weather.mutationLabel(card.m))
 			end
 			if card.g ~= "" then
 				table.insert(tags, "Grade " .. card.g)

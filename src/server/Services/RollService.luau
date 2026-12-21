@@ -103,7 +103,9 @@ local function rollOne(
 	local mutation = Weather.NONE
 	local weather = WeatherService.active()
 	if weather then
-		local chance = RollMath.mutationChance(weather.mutationChance, rank, Weather.MUTATION_RANK_MULT)
+		-- Doomsday: chanceLowest at rank 0, chanceTop at the top rank (Config/Weather fills both from the sheet).
+		local chance =
+			RollMath.mutationChance(weather.mutationChance, rank, Weather.MUTATION_RANK_MULT, weather.mutationChanceTop)
 		if rng:NextNumber() < chance then
 			mutation = weather.mutation.id
 		end
