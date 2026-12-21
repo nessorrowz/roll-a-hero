@@ -30,11 +30,13 @@ local Reveal = require(UI:WaitForChild("Reveal"))
 local Inventory = require(UI:WaitForChild("Inventory"))
 local Shop = require(UI:WaitForChild("Shop"))
 local Upgrades = require(UI:WaitForChild("Upgrades"))
+local Store = require(UI:WaitForChild("Store"))
 local Popup = require(UI:WaitForChild("Popup"))
 local PlotClient = require(UI:WaitForChild("PlotClient"))
 local Rebirth = require(UI:WaitForChild("Rebirth"))
 local WeatherBanner = require(UI:WaitForChild("WeatherBanner"))
 local State = require(script.Parent:WaitForChild("State"))
+local VipChat = require(script.Parent:WaitForChild("VipChat"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local player = Players.LocalPlayer
@@ -88,8 +90,10 @@ Hud.build({
 	openShop = Shop.open,
 	openUpgrades = Upgrades.open,
 	openRebirth = Rebirth.open,
+	openStore = Store.open,
 })
 Rebirth.start()
+VipChat.start()
 PlotClient.start()
 WeatherBanner.build()
 

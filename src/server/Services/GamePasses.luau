@@ -2,6 +2,8 @@
 -- Game pass ownership cache.
 -- Ownership is checked with UserOwnsGamePassAsync on join and updated on PromptGamePassPurchaseFinished.
 -- It is NEVER saved: Roblox is the source of truth, and a saved flag could not follow refunds or revokes.
+-- Each owned pass is mirrored as a `Pass_<key>` = true Player attribute (display only: the store's "Owned" state and
+-- the VIP chat tag read it; perks always come from GamePasses.Owns / perk on the server).
 
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
@@ -35,6 +37,7 @@ local function grantPass(player: Player, key: string)
 		return
 	end
 	passes[key] = true
+	player:SetAttribute("Pass_" .. key, true)
 	GamePasses.Changed:Fire(player, key)
 end
 

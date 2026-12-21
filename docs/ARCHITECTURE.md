@@ -27,21 +27,23 @@ src/shared  -> ReplicatedStorage.Shared
   CardValue.luau                        card income + sell price + display name (server and client use the same one)
   Util/Signal.luau
   Util/OddsFormat.luau                  (pure; no require; odds/luck text for the UI)
+  Util/StoreFormat.luau                 (pure; no require; Robux store visibility, perk and price text)
 src/server  -> ServerScriptService.Server
-  Main.server.luau     start order: Remotes, DataService, GamePasses, WeatherService, LuckService, EconomyService, PlotService, RollService, PurchaseService
+  Main.server.luau     start order: Remotes, DataService, GamePasses, WeatherService, LuckService, EconomyService, PlotService, RollService, PurchaseService, VipPerks
   Remotes.luau
   Services/
     DataTemplate.luau  DataService.luau
     CardCatalog.luau   InventoryService.luau  RollService.luau  LuckService.luau
     EconomyService.luau  WeatherService.luau  PlotService.luau
-    GamePasses.luau    PurchaseService.luau
+    GamePasses.luau    PurchaseService.luau  VipPerks.luau
 src/client  -> StarterPlayer.StarterPlayerScripts.Client
   Main.client.luau     builds the screens, forwards remotes; debug keys R/T/B (Studio / DEV_USER_IDS only)
   State.luau           mirror of DataSync (no game state of its own) + Changed signal
-  UI/{Theme,Components,OddsPanel,Hud,Reveal,Inventory,Shop,Popup,PlotClient}.luau
+  VipChat.luau         VIP chat tag (TextChatService.OnIncomingMessage, reads the sender's Pass_VIP attribute)
+  UI/{Theme,Components,OddsPanel,Hud,Reveal,Inventory,Shop,Store,Popup,PlotClient}.luau
 tests/*.spec.luau          (luau CLI, all run by the pre-push hook)
   RollMath, Odds (currentOdds, 200k seeded pick, tier landing x rarity, composeLuck, roll interval), OddsFormat, Characters, Generated,
-  CardRules (storage, auto-sell keep rules, SellCards validation)
+  CardRules (storage, auto-sell keep rules, SellCards validation), StoreFormat
 tests/studio/*.server.luau (synced only by dev.project.json)
 ```
 
@@ -61,6 +63,7 @@ EconomyService   <- DataService, WeatherService, GamePasses, InventoryService, L
 PlotService      <- DataService, GamePasses, InventoryService, CardCatalog
 RollService      <- DataService, CardCatalog, InventoryService, WeatherService, GamePasses, LuckService, EconomyService
 PurchaseService  <- DataService, RollService, GamePasses, LuckService
+VipPerks         <- GamePasses
 ```
 
 ## Generated config and wrappers
@@ -180,6 +183,9 @@ GamePasses.perk(player, field): number      -- combined numeric perk value from 
                                             -- ("moneyMult"/"rollSpeedMult"/"rollsPerTick" multiply from 1,
                                             --  "extraSlots"/"extraStorage" add from 0). Luck: LuckService.
 ```
+Each owned pass is mirrored as the `Pass_<key>` = true Player attribute (display only: store "Owned", VIP chat tag).
+`VipPerks.Start()` (after GamePasses) puts the VIP name tag (BillboardGui `VipTag` on Head) and trail (`VipTrail` on
+HumanoidRootPart) on every character of a VIP owner, including when ownership resolves after spawn.
 
 ### Monetization (Config, shared)
 
@@ -267,6 +273,7 @@ NotProcessedYet; id 0 never matches.
   value with that tier's `luckPower`, `RollMath.composeLuck` it, then `RollMath.currentOdds(tier, luck)`.
 - `LuckMultiplier` was removed (it assumed every bonus adds). Use `LuckBreakdown`.
 - `StorageUsed`, `StorageMax` (numbers): the storage bar. `PlotIndex` (number): the player's plot.
+- `Pass_<key>` (true): the player owns that game pass (set by GamePasses; never trusted for perks).
 
 ## Odds and rolling
 
@@ -353,6 +360,10 @@ OddsPanel.passPrompt(pass: { kind: "add" | "mult", value: number }): OddsFormat.
   Weather.MUTATION_RANK_MULT)`).
 - Pass purchase prompts use `OddsFormat.passPrompt` ("Your luck: xA now -> xB with it" plus the top two rarities
   before/after, both from `currentOdds`).
+- Robux store (`UI/Store.luau`): items with id 0 are hidden (all hidden -> "Store coming soon"); prices come only from
+  `GetProductInfo` (InfoType.GamePass / InfoType.Product, pcall + one retry, cached per session; failures retry on
+  the next open). Luck passes show `OddsPanel.passPrompt`. Rolls products (paid random items) show an Odds button,
+  which opens the odds panel for the selected tier, before the Buy button.
 
 All text formatting lives in `src/shared/Util/OddsFormat.luau` (pure, covered by `tests/OddsFormat.spec.luau`).
 
