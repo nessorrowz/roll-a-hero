@@ -5,6 +5,7 @@ cards from tiers (Coal to Obsidian), place them on a plot for income, rebirth, a
 
 This repo is the Luau backend plus a minimal debug client. Rojo 7 project, tools pinned with Rokit.
 
+- **Next work (Sprint 2 handover): [`docs/SPRINT2.md`](docs/SPRINT2.md)**; Claude Code notes: [`CLAUDE.md`](CLAUDE.md)
 - Spec: [`docs/BRIEF.md`](docs/BRIEF.md)
 - Product spec (PRD): [`docs/PRD.md`](docs/PRD.md)
 - Module contracts: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
