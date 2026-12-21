@@ -262,9 +262,14 @@ PRD cut order if behind: custom analytics, dev products and the Discord alert, w
 
 ## 6. Decisions to ask ana (don't guess)
 
-1. Weathers in January: 3 or 5, and their parody names.
-2. Battle team: the 4 strongest placed cards, or the 4 strongest owned cards?
-3. Tower relic drops in January: skip (PRD non-goal) or include?
+1. ~~Weathers in January: 3 or 5, and their parody names.~~ **Answered (ana, Dec 22):** all 5 weathers.
+2. ~~Battle team: the 4 strongest placed cards, or the 4 strongest owned cards?~~ **Answered (ana, Dec 22):** the
+   player picks their own 4-card team, or uses "Auto (strongest)" (strongest owned cards, `TEAM_SOURCE` "owned").
+   Built: `data.battleTeam`, `SetBattleTeam`, `UI/BattleTeam`, `BattleMath.resolveTeam`. Only unique cards (placed,
+   levelled or graded once) can be picked; missing picks drop out and empty spots auto-fill with the strongest.
+   Stage pay: none for now, drops are the reward (`Battle.CLEAR_PAY_SHARE = 0`).
+3. ~~Tower relic drops in January: skip (PRD non-goal) or include?~~ **Answered (ana, Dec 22):** relic / potion data
+   for towers 2-5 is coming; until then only villain cards drop. Tower unlock: all towers open from the start.
 4. Grade skills (GradeObtainment, GradeLuck) and the grade reroll UI: hidden until post-launch?
 5. Chain luck and sell multiplier numbers (not in the sheet).
 6. Draft pass sizes: DoubleCash, RollSpeed, DoubleRoll.

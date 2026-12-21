@@ -35,6 +35,10 @@ export type Save = {
 	-- villain cards (CMB-02): villain id -> copies owned (stars come from copies; capped at the max-star count).
 	-- The card itself is one unique card in `cards` (c = villain id, t = VillainValue.TIER).
 	villains: { [string]: number },
+	-- battle team choice (ana, Dec 22): "auto" = strongest cards; "custom" = these unique card uids first (at most
+	-- Raids.cardsPerFight), empty spots auto-filled. Rules: shared/BattleMath (resolveTeam, validateTeam).
+	-- New in schema 3 without a bump: reconcile fills the default into older saves.
+	battleTeam: { mode: string, uids: { string } },
 	boosts: { [string]: Boost }, -- "luck", "money", ... timed boosts
 	settings: {
 		-- Auto-sell (shared/CardRules.luau): fresh pulls below autoSellBelowRank are sold on the spot, except
@@ -73,6 +77,7 @@ local function template(): Save
 		potions = {},
 		battle = {},
 		villains = {},
+		battleTeam = { mode = "auto", uids = {} },
 		boosts = {},
 		settings = {
 			autoSell = true,

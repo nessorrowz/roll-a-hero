@@ -92,6 +92,10 @@ skill tree) is only in the generated modules; require them directly when those s
 
 See `src/server/Services/DataTemplate.luau` (`Save`, `Card`, `Boost` types, `stackKey`, `parseStackKey`).
 
+- `battleTeam = { mode = "auto" | "custom", uids = { string } }` (ana, Dec 22; default `{ mode = "auto", uids = {} }`):
+  the player's battle team choice, at most `Raids.cardsPerFight` unique card uids. Added in schema 3 without a bump
+  (reconcile fills the default into older saves). Set only through `SetBattleTeam`.
+
 ## Module APIs
 
 ### DataService
@@ -273,10 +277,20 @@ VillainService.Grant(profile, villainId): GrantResult?   -- one copy: new card, 
 - Zone membership comes from the character position on the server; the client sends nothing. In a zone the player
   fights the tower's next uncleared stage (a cleared tower farms its boss), leaving or dying cancels, a loss retries
   after `Raids.retryTime`. Every state change fires `BattleProgress` (`BattleService.Progress`, server clock).
+- **Battle team** (ana, Dec 22): `SetBattleTeam(mode: "auto" | "custom", uids: { string })` RemoteEvent, rate-limited
+  2/s (burst 4), all or nothing via `BattleMath.validateTeam` (mode, array of <= `Raids.cardsPerFight` digit uids,
+  repeats dropped, each a unique hero card the player owns; villain / LIMITED cards have no hero stats and are
+  rejected). Replicates `battleTeam`; a rejected request Notifies the reason and re-sends `battleTeam`. Only unique
+  cards can be picked (stack copies have no stable id; they join only through auto-fill). At every fight start the
+  server drops picks no longer owned from the save and builds the team with `BattleMath.resolveTeam`: custom picks
+  first, empty spots filled with the strongest remaining candidates (`BattleMath.candidates`, `TEAM_SOURCE`
+  "owned"). "auto" = no picks = the 4 strongest. Changes apply from the next fight. Client: `UI/BattleTeam`.
+- Stage clears pay no money for now (`Battle.CLEAR_PAY_SHARE = 0`, ana Dec 22): drops are the reward.
 - Fight math: `shared/BattleMath` (pure, `tests/BattleMath.spec.luau`): team = 4 strongest cards by attack x HP,
   x (1 + Unit Damage / Unit Health) x mutation buff; win when team attack x HP >= enemy attack x HP; duration
   max(minFightTime, enemy HP / team attack) / (1 + Raid Fight Speed).
-- Open-decision defaults live in `Config/Battle.luau` (team source, drop kinds, clear pay, mutation buff source).
+- Battle settings live in `Config/Battle.luau` (team source, drop kinds, clear pay, mutation buff source); team,
+  clear pay, drops and tower access are decided (ana, Dec 22: all towers open from the start).
 - Villain cards: one unique card per villain (`c` = villain id, `t` = "Villain"), copies in `data.villains`. Money
   `shared/VillainValue` (math in pure `VillainMath`, `tests/VillainMath.spec.luau`), added in
   `EconomyService.BaseIncome`. Not sellable (no hero stats, so `CardValue.sellable` is false).
@@ -337,7 +351,9 @@ what DataSync, the server remotes and player attributes say, and only sends requ
   Shop), `Reveal` (best card of a batch big, rest in a ticker; big during auto-roll only for rank >= 4 or mutated;
   tap to skip), `Inventory` (rarity groups, tier filter, multi-select sell with confirm for graded / mutated /
   levelled cards, auto-sell settings; `Inventory.pick(slot)` is the plot card picker), `Shop` (8 tiers, Buy /
-  Select / Odds), `Popup` (offline earnings, confirms, Notify toasts), `PlotClient` (own-plot taps, floating +money).
+  Select / Odds), `Popup` (offline earnings, confirms, Notify toasts), `PlotClient` (own-plot taps, floating +money),
+  `Battle` (villain-stage bars, "Team" button), `BattleTeam` (team picker: Auto toggle, 4 slots, cards by attack x
+  HP, base team totals; also opened from the inventory's "Battle team" button).
 - **Playtest** (`Config/Playtest.luau`, Studio / test place only): `incomeMultiplier`, `startSlots`. Chat dev
   commands (tests/studio, Studio only): `/money n`, `/weather Aurora|clear`, `/tier Gold`, `/slots n`, `/resetdata`.
 

@@ -17,6 +17,7 @@ local EVENTS = {
 	"RequestSync", -- ()   client is listening: send the whole save (covers a load that finished first)
 	"RollOnce", -- ()   manual roll of the selected tier, gated by the player's roll interval
 	"BuySkill", -- (skillId: string)   next level of a skill tree skill (SkillService)
+	"SetBattleTeam", -- (mode: "auto" | "custom", uids: { string })   battle team picker (BattleService)
 	-- server -> client
 	"RollResults", -- ({ RollResult })
 	"DataSync", -- ({ [topLevelKey]: value })

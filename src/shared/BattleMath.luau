@@ -63,6 +63,128 @@ function BattleMath.pickTeam(cards: { CardStats }, size: number): { CardStats }
 	return team
 end
 
+-- Team choice (ana, Dec 22) ------------------------------------------------------------------------------------------
+-- data.battleTeam = { mode = "auto" | "custom", uids = { string } }. "auto" fights with pickTeam's strongest cards.
+-- "custom" fights with the picked cards first; picks the player no longer owns are dropped and every empty spot is
+-- filled with the strongest remaining card (resolveTeam).
+-- Rule: only UNIQUE hero cards (data.cards, by uid) can be picked. A stack copy has no stable id (copies are sold
+-- and auto-sold one at a time), so stack cards only ever join through the auto-fill. A card becomes unique once it
+-- is placed on the plot, levelled or graded, and stays unique after it leaves the plot. Villain / LIMITED cards have
+-- no hero attack or HP (BattleMath cannot rate them), so they can't be picked either.
+
+export type TeamMode = "auto" | "custom"
+
+BattleMath.MAX_UID_LENGTH = 12 -- card uids are tostring(nextCardUid): digits only
+
+-- The cards a save could fight with: every unique card (key = uid) and up to `copiesPerStack` copies of each stack
+-- (key = "stackKey#n"). `statsOf(charId, tier, mutation)` gives a card's attack and HP, or nil for a card without
+-- hero stats (villain, LIMITED, removed from the catalog), which is skipped. Order is not meaningful.
+function BattleMath.candidates(
+	cards: { [string]: { c: string, t: string, m: string } },
+	stacks: { [string]: number },
+	copiesPerStack: number,
+	statsOf: (charId: string, tier: string, mutation: string) -> { attack: number, hp: number }?
+): { CardStats }
+	local list: { CardStats } = {}
+	for uid, card in cards do
+		local stats = statsOf(card.c, card.t, card.m or "")
+		if stats then
+			table.insert(list, { key = uid, attack = stats.attack, hp = stats.hp })
+		end
+	end
+	for key, count in stacks do
+		local charId, tier, mutation = string.match(key, "^([^|]*)|([^|]*)|([^|]*)$")
+		if charId and tier and mutation and type(count) == "number" then
+			local stats = statsOf(charId, tier, mutation)
+			if stats then
+				for copy = 1, math.min(math.floor(count), copiesPerStack) do
+					table.insert(list, { key = key .. "#" .. copy, attack = stats.attack, hp = stats.hp })
+				end
+			end
+		end
+	end
+	return list
+end
+
+-- The team that fights: the `picked` keys first, in their order (keys not in `cards` and repeats are skipped, at
+-- most `size`), then the strongest remaining cards (pickTeam order) fill the empty spots. Returns the team and how
+-- many of its first members are picks (the rest are auto-filled). picked = {} is the "auto" team.
+function BattleMath.resolveTeam(cards: { CardStats }, picked: { string }, size: number): ({ CardStats }, number)
+	local byKey: { [string]: CardStats } = {}
+	for _, card in cards do
+		byKey[card.key] = card
+	end
+	local team: { CardStats } = {}
+	local used: { [string]: boolean } = {}
+	for _, key in picked do
+		if #team >= size then
+			break
+		end
+		local card = byKey[key]
+		if card and not used[key] then
+			used[key] = true
+			table.insert(team, card)
+		end
+	end
+	local kept = #team
+	if kept < size then
+		local rest: { CardStats } = {}
+		for _, card in cards do
+			if not used[card.key] then
+				table.insert(rest, card)
+			end
+		end
+		for _, card in BattleMath.pickTeam(rest, size - kept) do
+			table.insert(team, card)
+		end
+	end
+	return team, kept
+end
+
+-- Validates a SetBattleTeam(mode, uids) request from a client. `uids` must be an array of at most `size` card uid
+-- strings; repeats are dropped; `owns(uid)` must say the player owns each one as a pickable (unique hero) card.
+-- Returns the mode and the clean uid list, or nil, nil and a player-facing reason. All or nothing.
+function BattleMath.validateTeam(
+	mode: unknown,
+	uids: unknown,
+	size: number,
+	owns: (uid: string) -> boolean
+): (TeamMode?, { string }?, string?)
+	if mode ~= "auto" and mode ~= "custom" then
+		return nil, nil, "Bad team mode"
+	end
+	if type(uids) ~= "table" then
+		return nil, nil, "Bad team"
+	end
+	local raw = uids :: { [unknown]: unknown }
+	local count = 0
+	for key in raw do
+		count += 1
+		if count > size then
+			return nil, nil, string.format("A team has at most %d cards", size)
+		end
+		if type(key) ~= "number" or key % 1 ~= 0 or key < 1 then
+			return nil, nil, "Bad team"
+		end
+	end
+	local clean: { string } = {}
+	local seen: { [string]: boolean } = {}
+	for i = 1, count do
+		local uid = raw[i]
+		if type(uid) ~= "string" or #uid > BattleMath.MAX_UID_LENGTH or not string.match(uid, "^%d+$") then
+			return nil, nil, "Bad team" -- also a gap in the array (raw[i] == nil)
+		end
+		if not seen[uid] then
+			if not owns(uid) then
+				return nil, nil, "You can only pick cards you own (not villain cards)"
+			end
+			seen[uid] = true
+			table.insert(clean, uid)
+		end
+	end
+	return mode :: TeamMode, clean, nil
+end
+
 -- Additive skill bonus (level x perLevel), capped when a cap is given.
 local function skillBonus(level: number, perLevel: number, cap: number?): number
 	local bonus = math.max(0, level) * perLevel

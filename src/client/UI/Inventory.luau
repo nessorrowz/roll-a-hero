@@ -4,6 +4,7 @@
 --
 --   Inventory.open()            browse and sell
 --   Inventory.pick(slot)        choose a card for plot slot `slot` (sends PlaceCard, then closes)
+--   "Battle team" toolbar button opens UI/BattleTeam (the team picker, reachable outside a villain stage)
 --
 -- Storage = every card here (stack copies included); cards on the plot are not listed and do not count.
 -- Sell values come from shared/CardValue (the same function the server pays with). Villain / LIMITED cards show
@@ -24,6 +25,7 @@ local VillainValue = require(Shared:WaitForChild("VillainValue"))
 local Theme = require(script.Parent.Theme)
 local Components = require(script.Parent.Components)
 local Popup = require(script.Parent.Popup)
+local BattleTeam = require(script.Parent.BattleTeam)
 local State = require(script.Parent.Parent.State)
 
 local player = Players.LocalPlayer
@@ -323,6 +325,20 @@ local function toolbar()
 		button.Activated:Connect(function()
 			tierFilter = id
 			Inventory.refresh()
+		end)
+	end
+	if not pickSlot then
+		local team = Components.button(
+			"BattleTeam",
+			"Battle team",
+			Theme.colors.button,
+			UDim2.fromOffset(150, Theme.sizes.touchTarget),
+			bar
+		)
+		team.LayoutOrder = -1
+		team.Activated:Connect(function()
+			Inventory.close()
+			BattleTeam.open()
 		end)
 	end
 	filterButton("All", nil, 0)

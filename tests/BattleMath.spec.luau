@@ -75,6 +75,99 @@ test("pickTeam takes the strongest cards by attack x HP, deterministic on ties",
 	check(#BattleMath.pickTeam({ cards[1] }, 4) == 1, "fewer cards than slots")
 end)
 
+-- Team choice (ana, Dec 22): custom picks first, missing picks dropped, empty spots auto-filled by power.
+local POOL: { BattleMath.CardStats } = {
+	{ key = "1", attack = 10, hp = 100 }, -- 1000
+	{ key = "2", attack = 20, hp = 100 }, -- 2000
+	{ key = "3", attack = 1, hp = 1 }, -- 1
+	{ key = "4", attack = 50, hp = 40 }, -- 2000, more attack than 2
+	{ key = "h|Coal|#1", attack = 30, hp = 100 }, -- 3000 (a stack copy)
+}
+
+local function keys(team: { BattleMath.CardStats }): string
+	local list = {}
+	for i, card in team do
+		list[i] = card.key
+	end
+	return table.concat(list, ",")
+end
+
+test("resolveTeam: no picks is the auto team", function()
+	local team, kept = BattleMath.resolveTeam(POOL, {}, 4)
+	check(kept == 0, "no picks kept")
+	check(keys(team) == keys(BattleMath.pickTeam(POOL, 4)), "same as pickTeam")
+	check(keys(team) == "h|Coal|#1,4,2,1", "strongest four")
+end)
+
+test("resolveTeam: picks first in order, the rest auto-filled by power", function()
+	local team, kept = BattleMath.resolveTeam(POOL, { "3", "1" }, 4)
+	check(kept == 2, "two picks")
+	check(keys(team) == "3,1,h|Coal|#1,4", "picks then strongest remaining")
+end)
+
+test("resolveTeam: missing (sold) picks and repeats are dropped and refilled", function()
+	local team, kept = BattleMath.resolveTeam(POOL, { "99", "3", "3", "gone" }, 4)
+	check(kept == 1, "only card 3 kept")
+	check(keys(team) == "3,h|Coal|#1,4,2", "three auto-filled")
+end)
+
+test("resolveTeam: a full custom team ignores stronger cards; extra picks are cut", function()
+	local team, kept = BattleMath.resolveTeam(POOL, { "3", "1", "2", "4", "h|Coal|#1" }, 4)
+	check(kept == 4 and keys(team) == "3,1,2,4", "first four picks")
+	team, kept = BattleMath.resolveTeam({ POOL[1] }, { "1" }, 4)
+	check(kept == 1 and #team == 1, "fewer cards than slots")
+	team, kept = BattleMath.resolveTeam({}, { "1" }, 4)
+	check(kept == 0 and #team == 0, "no cards at all")
+end)
+
+test("candidates: unique cards by uid, stack copies capped, statless cards skipped", function()
+	local function statsOf(charId: string, _tier: string, _mutation: string): { attack: number, hp: number }?
+		if charId == "v001" then
+			return nil -- villain: no hero stats
+		end
+		return { attack = 2, hp = 3 }
+	end
+	local list = BattleMath.candidates({
+		["7"] = { c = "h001", t = "Coal", m = "" },
+		["8"] = { c = "v001", t = "Villain", m = "" },
+	}, { ["h002|Coal|"] = 9, ["h003|Gold|Eclipse"] = 2, ["bad"] = 3 }, 4, statsOf)
+	local found: { [string]: boolean } = {}
+	for _, card in list do
+		found[card.key] = true
+		check(card.attack == 2 and card.hp == 3, "stats from statsOf")
+	end
+	check(#list == 1 + 4 + 2, "1 unique + 4 + 2 copies")
+	check(found["7"] and not found["8"], "uid key, villain skipped")
+	check(found["h002|Coal|#4"] and not found["h002|Coal|#5"], "copies capped")
+	check(found["h003|Gold|Eclipse#2"], "mutated stack")
+end)
+
+test("validateTeam: types, length, dedupe and ownership", function()
+	local owned = { ["1"] = true, ["2"] = true, ["5"] = true, ["6"] = true, ["9"] = true }
+	local function owns(uid: string): boolean
+		return owned[uid] == true
+	end
+	local mode, uids, err = BattleMath.validateTeam("custom", { "1", "2", "2", "5" }, 4, owns)
+	check(mode == "custom" and uids ~= nil and table.concat(uids, ",") == "1,2,5" and err == nil, "deduped")
+	mode, uids = BattleMath.validateTeam("auto", {}, 4, owns)
+	check(mode == "auto" and uids ~= nil and #uids == 0, "auto, empty")
+	local function rejected(m: unknown, u: unknown): boolean
+		local okMode, okUids, reason = BattleMath.validateTeam(m, u, 4, owns)
+		return okMode == nil and okUids == nil and type(reason) == "string"
+	end
+	check(rejected("best", {}), "unknown mode")
+	check(rejected(nil, {}), "no mode")
+	check(rejected("custom", "1"), "not a table")
+	check(rejected("custom", { "1", "2", "5", "6", "9" }), "too many")
+	check(rejected("custom", { "1", "3" }), "not owned")
+	check(rejected("custom", { 1 }), "number uid")
+	check(rejected("custom", { "1", nil :: any, "2" }), "gap")
+	check(rejected("custom", { x = "1" }), "string key")
+	check(rejected("custom", { [1.5] = "1" }), "fractional key")
+	check(rejected("custom", { "h001|Coal|" }), "stack key")
+	check(rejected("custom", { string.rep("1", 13) }), "too long")
+end)
+
 test("skills add per level up to the cap, mutation and extra buffs multiply", function()
 	local members = { { key = "x", attack = 100, hp = 1000 } }
 	local mods: BattleMath.Modifiers = table.clone(NO_MODS)

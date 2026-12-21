@@ -1,12 +1,14 @@
 --!strict
 -- CMB-01b villain-stage auto-battle. One zone per tower (Generated/Raids) on the map; standing in a zone fights
--- that tower's next uncleared stage with the player's strongest cards. The server runs everything:
+-- that tower's next uncleared stage with the player's battle team. The server runs everything:
 --
 --   * Zone membership comes from the character's position, checked every Battle.TICK seconds. The client sends
---     nothing about zones or fights (there is no client -> server battle remote at all).
+--     nothing about zones or fights. Its only battle remote is SetBattleTeam(mode, uids) (ana, Dec 22): "auto" =
+--     the strongest cards, "custom" = the picked unique cards first, empty spots auto-filled (BattleMath.resolveTeam).
+--     Ownership is checked when the team is set AND again at every fight start (sold cards drop out).
 --   * Entering a zone starts a fight, staying continues it, leaving (or dying) cancels it. A lost fight retries
 --     after Raids.retryTime with a freshly picked team.
---   * A won fight saves progress in data.battle[towerId] (stages cleared), pays money (Battle.CLEAR_PAY_SHARE) and,
+--   * A won fight saves progress in data.battle[towerId] (stages cleared), pays Battle.CLEAR_PAY_SHARE (0) and,
 --     on a boss stage, rolls the drop table (Battle.DROP_KINDS: villain cards only by default). The next stage then
 --     starts at once; a fully cleared tower keeps fighting its boss (Battle.FARM_BOSS_AFTER_CLEAR).
 --   * Every state change goes to the client in a "BattleProgress" event (Progress below). The client draws bars
@@ -212,40 +214,82 @@ local function mutationBuff(mutation: string): (number, number)
 	return buff.attack, buff.hp
 end
 
--- Every card that may fight (Battle.TEAM_SOURCE), as BattleMath cards. Villain cards have no hero stats: skipped.
+-- A card's battle attack and HP, or nil for a card without hero stats (villain, LIMITED, removed from the catalog).
+local function statsOf(charId: string, tier: string, mutation: string): { attack: number, hp: number }?
+	local stats = CardValue.stats(charId, tier)
+	if not stats then
+		return nil
+	end
+	local attack, hp = stats.attack, stats.hp
+	if Battle.MUTATION_BUFF_SOURCE == "card" then
+		local ma, mh = mutationBuff(mutation)
+		attack *= ma
+		hp *= mh
+	end
+	return { attack = attack, hp = hp }
+end
+
+-- Every card that may fight (Battle.TEAM_SOURCE), as BattleMath cards: unique cards keyed by uid, stack copies by
+-- "stackKey#n" (up to a full team of copies per stack). Villain cards have no hero stats: skipped.
 local function candidates(profile: Profile): { BattleMath.CardStats }
 	local data = profile.data
-	local list: { BattleMath.CardStats } = {}
-	local function add(key: string, charId: string, tier: string, mutation: string)
-		local stats = CardValue.stats(charId, tier)
-		if not stats then
-			return
-		end
-		local attack, hp = stats.attack, stats.hp
-		if Battle.MUTATION_BUFF_SOURCE == "card" then
-			local ma, mh = mutationBuff(mutation)
-			attack *= ma
-			hp *= mh
-		end
-		table.insert(list, { key = key, attack = attack, hp = hp })
-	end
 	if Battle.TEAM_SOURCE == "placed" then
-		for i, card in InventoryService.PlotCards(profile) do
-			add("plot" .. i, card.c, card.t, card.m)
+		local placed: { [DataTemplate.Card]: boolean } = {}
+		for _, card in InventoryService.PlotCards(profile) do
+			placed[card] = true
 		end
-		return list
+		local cards: { [string]: DataTemplate.Card } = {}
+		for uid, card in data.cards do
+			if placed[card] then
+				cards[uid] = card
+			end
+		end
+		return BattleMath.candidates(cards, {}, Raids.cardsPerFight, statsOf)
 	end
-	for uid, card in data.cards do
-		add(uid, card.c, card.t, card.m)
+	return BattleMath.candidates(data.cards, data.stacks, Raids.cardsPerFight, statsOf)
+end
+
+-- Can this uid be picked for a custom team: a unique hero card the player owns (not a villain / LIMITED card).
+local function pickable(profile: Profile, uid: string): boolean
+	local card = profile.data.cards[uid]
+	return card ~= nil and CardValue.stats(card.c, card.t) ~= nil
+end
+
+-- The saved team choice (repaired first if a corrupt save holds something else).
+local function teamChoice(profile: Profile): (string, { string })
+	local data = profile.data
+	local choice = data.battleTeam
+	if type(choice) ~= "table" or type(choice.uids) ~= "table" then
+		choice = { mode = "auto", uids = {} }
+		data.battleTeam = choice
 	end
-	-- A stack of identical pulls is several cards: up to a full team of copies each.
-	for key, count in data.stacks do
-		local charId, tier, mutation = DataTemplate.parseStackKey(key)
-		for copy = 1, math.min(count, Raids.cardsPerFight) do
-			add(key .. "#" .. copy, charId, tier, mutation)
+	return if choice.mode == "custom" then "custom" else "auto", choice.uids
+end
+
+-- Drops picks the player no longer owns (sold, or gone after a data fix) from the save. Returns true if any went.
+local function prunePicks(profile: Profile): boolean
+	local _, uids = teamChoice(profile)
+	local kept: { string } = {}
+	for _, uid in uids do
+		if type(uid) == "string" and pickable(profile, uid) and not table.find(kept, uid) then
+			table.insert(kept, uid)
 		end
 	end
-	return list
+	if #kept == #uids then
+		return false
+	end
+	profile.data.battleTeam.uids = kept
+	return true
+end
+
+-- The team for the next fight: auto = the strongest candidates; custom = the owned picks first, then auto-fill.
+local function teamFor(player: Player, profile: Profile): { BattleMath.CardStats }
+	if prunePicks(profile) then
+		DataService.Replicate(player, { "battleTeam" })
+	end
+	local mode, uids = teamChoice(profile)
+	local team = BattleMath.resolveTeam(candidates(profile), if mode == "custom" then uids else {}, Raids.cardsPerFight)
+	return team
 end
 
 local function skillLevel(profile: Profile, id: string): number
@@ -385,7 +429,7 @@ local function startFight(player: Player, profile: Profile, tower: Raids.Tower)
 		return
 	end
 	local stage = tower.stages[index]
-	local team = BattleMath.pickTeam(candidates(profile), Raids.cardsPerFight)
+	local team = teamFor(player, profile)
 	local attack, hp = BattleMath.teamStats(team, modifiers(profile))
 	local result =
 		BattleMath.resolve(attack, hp, stage.totalAttack, stage.totalHp, Raids.minFightTime, fightSpeed(profile))
@@ -442,7 +486,10 @@ local function finishFight(player: Player, profile: Profile, fight: Fight)
 		profile.data.battle[towerKey(tower)] = fight.stage
 		DataService.Replicate(player, { "battle" })
 	end
-	local reward = math.floor(EconomyService.Income(player) * stage.clearTime * Battle.CLEAR_PAY_SHARE)
+	-- CLEAR_PAY_SHARE = 0 (ana, Dec 22): no stage money for now, drops are the reward.
+	local reward = if Battle.CLEAR_PAY_SHARE > 0
+		then math.floor(EconomyService.Income(player) * stage.clearTime * Battle.CLEAR_PAY_SHARE)
+		else 0
 	if reward > 0 then
 		EconomyService.AddMoney(player, reward, "battle")
 	end
@@ -489,6 +536,31 @@ local function tick(player: Player)
 	end
 end
 
+-- Remotes ------------------------------------------------------------------------------------------------------------
+
+-- SetBattleTeam(mode: "auto" | "custom", uids: { string }) from the battle team picker. All or nothing: a bad or
+-- not-owned uid rejects the whole request (Notify says why). The uids are kept in auto mode too, so switching back
+-- to custom restores them. Applies from the next fight.
+local function onSetBattleTeam(player: Player, mode: unknown, uids: unknown)
+	if not Remotes.allow(player, "SetBattleTeam", 2, 4) then
+		return
+	end
+	local profile = DataService.Get(player)
+	if not profile then
+		return
+	end
+	local cleanMode, cleanUids, reason = BattleMath.validateTeam(mode, uids, Raids.cardsPerFight, function(uid)
+		return pickable(profile, uid)
+	end)
+	if not cleanMode or not cleanUids then
+		Remotes.event("Notify"):FireClient(player, reason or "Bad team")
+		DataService.Replicate(player, { "battleTeam" }) -- puts the client's picker back in step
+		return
+	end
+	profile.data.battleTeam = { mode = cleanMode, uids = cleanUids }
+	DataService.Replicate(player, { "battleTeam" })
+end
+
 -- Stages cleared per tower id (for dev tools and other services).
 function BattleService.Cleared(player: Player, towerId: number): number
 	local profile = DataService.Get(player)
@@ -498,6 +570,7 @@ end
 
 function BattleService.Start()
 	loadZones()
+	Remotes.event("SetBattleTeam").OnServerEvent:Connect(onSetBattleTeam)
 	Players.PlayerRemoving:Connect(function(player)
 		fights[player] = nil
 	end)

@@ -4,7 +4,7 @@
 --
 -- Screens: Hud (money, luck, tier, storage, auto-roll, Roll, Odds, Cards, Shop, Upgrades, Rebirth), Reveal,
 -- Inventory, Shop, Upgrades, Rebirth, OddsPanel, Popup (offline earnings, confirms, toasts), PlotClient (own plot
--- taps, floating +money), Battle (villain-stage fight bars).
+-- taps, floating +money), Battle (villain-stage fight bars, "Team" button), BattleTeam (team picker).
 --
 -- Debug keybinds (Studio or DEV_USER_IDS only):  R = toggle auto-roll   T = cycle selected tier (unlocked only)
 --                                                B = buy the next tier

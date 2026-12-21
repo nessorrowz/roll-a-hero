@@ -4,7 +4,8 @@
 --
 -- Everything comes from the server's "BattleProgress" events (BattleService.Progress). The outcome is fixed when a
 -- fight starts, so the bars are drawn every frame from BattleMath.progress, the same function the server uses, on
--- the shared server clock (Workspace:GetServerTimeNow). The client sends nothing.
+-- the shared server clock (Workspace:GetServerTimeNow). The client sends nothing about fights; the panel's "Team"
+-- button opens the battle team picker (UI/BattleTeam, SetBattleTeam).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -18,6 +19,7 @@ local VillainValue = require(Shared:WaitForChild("VillainValue"))
 local Theme = require(script.Parent.Theme)
 local Components = require(script.Parent.Components)
 local Popup = require(script.Parent.Popup)
+local BattleTeam = require(script.Parent.BattleTeam)
 
 local player = Players.LocalPlayer
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -162,6 +164,11 @@ local function build()
 	bars.boss = bar("Boss", Theme.colors.battleBoss, 5, frame)
 	bars.team = bar("Team", Theme.colors.battleTeam, 6, frame)
 
+	local teamButton =
+		Components.button("TeamButton", "Team", Theme.colors.button, UDim2.new(1, 0, 0, Theme.sizes.touchTarget), frame)
+	teamButton.LayoutOrder = 7
+	teamButton.Activated:Connect(BattleTeam.open)
+
 	Components.bindScale(frame)
 	gui.Parent = player:WaitForChild("PlayerGui")
 	panel = frame
@@ -223,14 +230,15 @@ local function onProgress(payload: unknown)
 	local frame = panel :: Frame
 
 	if p.phase == "cleared" then
+		-- Stages pay no money for now (Battle.CLEAR_PAY_SHARE = 0, ana Dec 22): coins only show if a clear pays some.
 		local text = string.format("Villain stage %d: %s cleared!", p.tower, p.stageId)
 		if p.reward > 0 then
 			text ..= " +" .. Components.money(p.reward)
 		end
-		Popup.toast(text)
 		if p.drop ~= "" then
-			Popup.toast("Villain drop: " .. VillainValue.displayName(p.drop) .. "!")
+			text ..= " Drop: " .. VillainValue.displayName(p.drop) .. "!"
 		end
+		Popup.toast(text)
 		return -- the next fight's event follows right away
 	end
 
