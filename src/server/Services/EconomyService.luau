@@ -247,6 +247,7 @@ local function onRebirth(player: Player)
 	DataService.Replicate(player, { "money", "rebirths" })
 	LuckService.refresh(player) -- rebirth luck is a luck source
 	InventoryService.PlotChanged:Fire(player) -- a rebirth can unlock a slot
+	notify(player, string.format("Rebirth %d! Money x%.1f", data.rebirths, Rebirths.moneyMultiplier(data.rebirths)))
 	DataService.SaveNow(player, "rebirth")
 end
 

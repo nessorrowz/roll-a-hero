@@ -1,6 +1,6 @@
 --!strict
 -- Roll HUD (2b, ROLL-04). Top bar: money, luck (tap: odds panel with the luck breakdown), selected tier, storage.
--- Bottom bar: auto-roll toggle, manual roll, Odds, Cards (inventory), Shop, Upgrades.
+-- Bottom bar: auto-roll toggle, manual roll, Odds, Cards (inventory), Shop, Upgrades, Rebirth (money-vs-cost bar).
 -- Everything shown comes from State (DataSync) and Player attributes; buttons only send requests.
 
 local Players = game:GetService("Players")
@@ -8,6 +8,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Game = require(Shared:WaitForChild("Config"):WaitForChild("Game"))
+local Rebirths = require(Shared:WaitForChild("Config"):WaitForChild("Rebirths"))
+local RebirthMath = require(Shared:WaitForChild("RebirthMath"))
 local RollMath = require(Shared:WaitForChild("RollMath"))
 local OddsFormat = require(Shared:WaitForChild("Util"):WaitForChild("OddsFormat"))
 
@@ -25,6 +27,7 @@ export type Actions = {
 	openCards: () -> (),
 	openShop: () -> (),
 	openUpgrades: () -> (),
+	openRebirth: () -> (),
 }
 
 local function remote(name: string): RemoteEvent
@@ -138,7 +141,7 @@ function Hud.build(actions: Actions)
 	-- bottom bar -----------------------------------------------------------------------------------------------------
 	local bottom = bar("Bottom", Theme.sizes.hudBottomHeight, false, gui)
 	local fitBottom = Instance.new("UISizeConstraint")
-	fitBottom.MaxSize = Vector2.new(760, math.huge)
+	fitBottom.MaxSize = Vector2.new(900, math.huge)
 	fitBottom.Parent = bottom
 	local w = Theme.sizes.hudButtonWidth
 
@@ -187,10 +190,68 @@ function Hud.build(actions: Actions)
 	local upgrades = Components.button("Upgrades", "Upgrades", Theme.colors.tile, UDim2.new(0, w, 1, 0), bottom)
 	upgrades.LayoutOrder = 6
 	upgrades.Activated:Connect(actions.openUpgrades)
+	-- Rebirth button; the thin bar along its bottom is money vs the next rebirth cost (PROG-03).
+	local rebirth = Components.button("Rebirth", "Rebirth", Theme.colors.tile, UDim2.new(0, w + 16, 1, 0), bottom)
+	rebirth.LayoutOrder = 7
+	rebirth.Activated:Connect(actions.openRebirth)
+	local rebirthTrack = Instance.new("Frame")
+	rebirthTrack.Name = "Progress"
+	rebirthTrack.AnchorPoint = Vector2.new(0.5, 1)
+	rebirthTrack.Position = UDim2.new(0.5, 0, 1, -4)
+	rebirthTrack.Size = UDim2.new(1, -12, 0, Theme.sizes.storageBarHeight - 4)
+	rebirthTrack.BackgroundColor3 = Theme.colors.backdrop
+	rebirthTrack.BackgroundTransparency = 0.5
+	rebirthTrack.BorderSizePixel = 0
+	Components.corner(rebirthTrack, UDim.new(1, 0))
+	rebirthTrack.Parent = rebirth
+	local rebirthFill = Instance.new("Frame")
+	rebirthFill.Name = "Fill"
+	rebirthFill.Size = UDim2.fromScale(0, 1)
+	rebirthFill.BackgroundColor3 = Theme.colors.accent
+	rebirthFill.BorderSizePixel = 0
+	Components.corner(rebirthFill, UDim.new(1, 0))
+	rebirthFill.Parent = rebirthTrack
+
+	-- Seven buttons do not fit a portrait phone at fixed widths: share the bar by weight instead (wide buttons
+	-- count 1.2), and let labels shrink below their normal size when a button gets narrow.
+	local buttons: { GuiButton } = {}
+	local totalWeight = 0
+	for _, child in bottom:GetChildren() do
+		if child:IsA("GuiButton") then
+			table.insert(buttons, child)
+			totalWeight += child.Size.X.Offset / w
+		end
+	end
+	local gap = Theme.sizes.gap
+	for _, button in buttons do
+		local share = (button.Size.X.Offset / w) / totalWeight
+		button.Size = UDim2.new(share, -gap * (#buttons - 1) / #buttons, 1, 0)
+		if button:IsA("TextButton") then
+			button.TextScaled = true
+			local cap = Instance.new("UITextSizeConstraint")
+			cap.MaxTextSize = Theme.textSize.button
+			cap.MinTextSize = 9
+			cap.Parent = button
+		end
+	end
 
 	-- live values ----------------------------------------------------------------------------------------------------
 	State.watch({ "money" }, function()
 		money.Text = Components.money(State.money())
+	end)
+	State.watch({ "money", "rebirths" }, function()
+		local count = State.get("rebirths")
+		local info = RebirthMath.next(Rebirths, if type(count) == "number" then count else 0, State.money())
+		rebirthFill.Size = UDim2.fromScale(info.progress, 1)
+		rebirthFill.BackgroundColor3 = if info.isMax
+			then Theme.colors.off
+			elseif info.canAfford then Theme.colors.good
+			else Theme.colors.accent
+		rebirth.Text = if info.isMax
+			then "Max"
+			elseif info.canAfford then "Rebirth!"
+			else string.format("Rebirth %d%%", math.floor(info.progress * 100))
+		rebirth.BackgroundColor3 = if info.canAfford then Theme.colors.good else Theme.colors.tile
 	end)
 	State.watch({ "selectedTier" }, function()
 		tier.Text = State.selectedTier().id
