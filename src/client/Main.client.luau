@@ -2,7 +2,7 @@
 -- Client entry point. Builds the Sprint 1 screens (UI/*) and forwards server events to them. Everything shown
 -- comes from the server (DataSync -> State, Player attributes, remotes); the client only sends requests.
 --
--- Screens: Hud (money, luck, tier, storage, auto-roll, Roll, Odds, Cards, Shop), Reveal, Inventory, Shop,
+-- Screens: Hud (money, luck, tier, storage, auto-roll, Roll, Odds, Cards, Shop, Rebirth), Reveal, Inventory, Shop,
 -- OddsPanel, Popup (offline earnings, confirms, toasts), PlotClient (own plot taps, floating +money).
 --
 -- Debug keybinds (Studio or DEV_USER_IDS only):  R = toggle auto-roll   T = cycle selected tier (unlocked only)
@@ -30,6 +30,7 @@ local Inventory = require(UI:WaitForChild("Inventory"))
 local Shop = require(UI:WaitForChild("Shop"))
 local Popup = require(UI:WaitForChild("Popup"))
 local PlotClient = require(UI:WaitForChild("PlotClient"))
+local Rebirth = require(UI:WaitForChild("Rebirth"))
 local State = require(script.Parent:WaitForChild("State"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -79,7 +80,8 @@ local function formatDuration(seconds: number): string
 end
 
 -- Screens (built before the first DataSync can arrive, so State.watch picks every update up).
-Hud.build({ openCards = Inventory.open, openShop = Shop.open })
+Hud.build({ openCards = Inventory.open, openShop = Shop.open, openRebirth = Rebirth.open })
+Rebirth.start()
 PlotClient.start()
 
 local function selectedTier(): Tiers.Tier

@@ -1,7 +1,10 @@
 --!strict
 -- Small builders shared by the code-built screens. Every look comes from Theme; nothing here keeps game state.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
+
+local MoneyFormat = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Util"):WaitForChild("MoneyFormat"))
 
 local Theme = require(script.Parent.Theme)
 
@@ -315,18 +318,9 @@ function Components.modal(
 	return { gui = gui, panel = panel, title = title, toolbar = toolbar, content = content, footer = footer }
 end
 
--- Abbreviated money: 950, 12.3K, 4.56M, 7.89B ...
+-- Abbreviated money: 950, 12.3K, 4.56M, 7.89B ... (shared with the server's leaderstats: Util/MoneyFormat).
 function Components.money(n: number): string
-	local units = { "", "K", "M", "B", "T", "Qa", "Qi" }
-	local i = 1
-	while math.abs(n) >= 1000 and i < #units do
-		n /= 1000
-		i += 1
-	end
-	if i == 1 then
-		return tostring(math.floor(n))
-	end
-	return string.format(if n >= 100 then "%.0f%s" elseif n >= 10 then "%.1f%s" else "%.2f%s", n, units[i])
+	return MoneyFormat.abbreviate(n)
 end
 
 function Components.duration(seconds: number): string
