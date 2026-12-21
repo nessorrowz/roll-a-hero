@@ -4,7 +4,7 @@
 
 local DataTemplate = {}
 
-DataTemplate.SCHEMA_VERSION = 2
+DataTemplate.SCHEMA_VERSION = 3
 
 -- A unique card: only exists once a card is placed on the plot, levelled or graded.
 -- c = character id, t = tier id, m = mutation id ("" = none), g = grade id ("" = none),
@@ -30,6 +30,11 @@ export type Save = {
 	skills: { [string]: number }, -- skill id -> level
 	relics: { [string]: number }, -- relic id -> count (later)
 	potions: { [string]: number }, -- potion id -> count (later)
+	-- villain-stage progress (CMB-01): tower id ("1".."5") -> stages cleared (0..4; 4 = boss beaten)
+	battle: { [string]: number },
+	-- villain cards (CMB-02): villain id -> copies owned (stars come from copies; capped at the max-star count).
+	-- The card itself is one unique card in `cards` (c = villain id, t = VillainValue.TIER).
+	villains: { [string]: number },
 	boosts: { [string]: Boost }, -- "luck", "money", ... timed boosts
 	settings: {
 		-- Auto-sell (shared/CardRules.luau): fresh pulls below autoSellBelowRank are sold on the spot, except
@@ -66,6 +71,8 @@ local function template(): Save
 		skills = {},
 		relics = {},
 		potions = {},
+		battle = {},
+		villains = {},
 		boosts = {},
 		settings = {
 			autoSell = true,
@@ -92,6 +99,16 @@ DataTemplate.Migrations[1] = function(save)
 	local settings = save.settings
 	if type(settings) == "table" then
 		settings.autoDeleteBelowRank = nil
+	end
+end
+
+-- v3 (Sprint 2 villain stages): battle progress and villain card copies. Nothing cleared, no villains.
+DataTemplate.Migrations[2] = function(save)
+	if type(save.battle) ~= "table" then
+		save.battle = {}
+	end
+	if type(save.villains) ~= "table" then
+		save.villains = {}
 	end
 end
 

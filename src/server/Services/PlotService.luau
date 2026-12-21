@@ -20,6 +20,7 @@ local Rarities = require(Shared.Config.Rarities)
 local Rebirths = require(Shared.Config.Rebirths)
 local CardValue = require(Shared.CardValue)
 local Weather = require(Shared.Config.Weather)
+local VillainValue = require(Shared.VillainValue)
 
 local CardCatalog = require(script.Parent.CardCatalog)
 local DataService = require(script.Parent.DataService)
@@ -45,6 +46,7 @@ local COLORS = {
 	sign = Color3.fromRGB(45, 48, 60),
 	text = Color3.fromRGB(240, 242, 248),
 	muted = Color3.fromRGB(180, 184, 196),
+	villain = Color3.fromRGB(90, 30, 40),
 }
 
 type Plot = {
@@ -299,6 +301,19 @@ function PlotService.Refresh(player: Player)
 			stand:SetAttribute("Uid", "")
 			stand:SetAttribute("Income", 0)
 			setDisplay(stand, COLORS.locked, "Locked", if rebirth then "Rebirth " .. rebirth else "", "Slot " .. slot)
+		elseif card and uid and VillainValue.isVillain(card.c) then
+			local income = VillainValue.cardIncome(card.c, data.villains, data.unlockedTiers)
+			stand:SetAttribute("State", "card")
+			stand:SetAttribute("Uid", uid)
+			stand:SetAttribute("Income", income)
+			local stars = VillainValue.stars(data.villains[card.c] or 0)
+			setDisplay(
+				stand,
+				COLORS.villain,
+				VillainValue.displayName(card.c),
+				"+" .. formatMoney(income) .. "/s",
+				string.format("Villain · %d/%d stars", stars, VillainValue.MAX_STARS)
+			)
 		elseif card and uid then
 			local stats = CardCatalog.stats(card.c, card.t)
 			local rarity = if stats then Rarities.byId[stats.rarity] else nil

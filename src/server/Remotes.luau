@@ -23,6 +23,7 @@ local EVENTS = {
 	"OfflineEarnings", -- (coins: number, elapsedSeconds: number)
 	"WeatherChanged", -- (weatherId: string?, endsAt: number?)
 	"Notify", -- (message: string)
+	"BattleProgress", -- (BattleService.Progress)   villain-stage fight state; sent on every change, server clock
 }
 
 local FUNCTIONS = {

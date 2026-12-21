@@ -17,6 +17,7 @@ local Rarities = require(Shared.Config.Rarities)
 local Tiers = require(Shared.Config.Tiers)
 local Weather = require(Shared.Config.Weather)
 local RollMath = require(Shared.RollMath)
+local VillainValue = require(Shared.VillainValue)
 
 local Remotes = require(script.Parent.Parent.Remotes)
 local CardCatalog = require(script.Parent.CardCatalog)
@@ -295,6 +296,12 @@ local function onRerollGrade(player: Player, source: unknown): (boolean, string,
 	local data = profile.data
 	if data.gradeRerolls <= 0 then
 		return false, "No grade rerolls"
+	end
+
+	-- Villain cards have no grade (CMB-02): refuse before spending a reroll.
+	local card = data.cards[source]
+	if card and card.t == VillainValue.TIER then
+		return false, "Villain cards can't be graded"
 	end
 
 	-- Resolve to a unique card before spending, so a full storage costs nothing.

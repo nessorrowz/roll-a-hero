@@ -8,6 +8,7 @@
 -- Storage = every card here (stack copies included); cards on the plot are not listed and do not count.
 -- Sell values come from shared/CardValue (the same function the server pays with). Villain / LIMITED cards show
 -- "Can't sell". Selling a graded, mutated or levelled card asks first. The server re-validates everything.
+-- Villain cards (CMB-02) get their own section and frame; their money and stars come from shared/VillainValue.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
@@ -18,6 +19,7 @@ local Rarities = require(Config:WaitForChild("Rarities"))
 local Tiers = require(Config:WaitForChild("Tiers"))
 local CardValue = require(Shared:WaitForChild("CardValue"))
 local Weather = require(Config:WaitForChild("Weather"))
+local VillainValue = require(Shared:WaitForChild("VillainValue"))
 
 local Theme = require(script.Parent.Theme)
 local Components = require(script.Parent.Components)
@@ -44,7 +46,10 @@ type Entry = {
 	value: number, -- sell coins for one
 	income: number,
 	sellable: boolean,
+	villain: boolean,
 }
+
+local VILLAIN_GROUP = "Villain" -- rarity key of the villain section (listed first)
 
 local modal: Components.Modal? = nil
 local sellButton: TextButton? = nil
@@ -70,6 +75,7 @@ local function entries(): { Entry }
 		local rarity = if stats then stats.rarity else "Common"
 		local rarityRow = Rarities.byId[rarity]
 		local tier = Tiers.byId[t]
+		local villain = VillainValue.isVillain(c)
 		table.insert(list, {
 			key = key,
 			unique = unique,
@@ -79,12 +85,15 @@ local function entries(): { Entry }
 			g = g,
 			l = l,
 			count = n,
-			rarity = rarity,
-			rarityOrder = if rarityRow then rarityRow.order else 0,
+			rarity = if villain then VILLAIN_GROUP else rarity,
+			rarityOrder = if villain then math.huge elseif rarityRow then rarityRow.order else 0,
 			tierOrder = if tier then tier.order else 0,
 			value = CardValue.sellPrice(c, t, m, g, l),
-			income = CardValue.income(c, t, m, g, l),
+			income = if villain
+				then VillainValue.cardIncome(c, State.table("villains"), State.table("unlockedTiers"))
+				else CardValue.income(c, t, m, g, l),
 			sellable = CardValue.sellable(c, t),
+			villain = villain,
 		})
 	end
 	for key, count in State.table("stacks") do
@@ -225,7 +234,7 @@ end
 
 local function tile(e: Entry, order: number, parent: Instance)
 	local rarityRow = Rarities.byId[e.rarity]
-	local color = if rarityRow then rarityRow.color else Theme.colors.tile
+	local color = if e.villain then Theme.colors.villainTile elseif rarityRow then rarityRow.color else Theme.colors.tile
 	local button = Instance.new("TextButton")
 	button.Name = "Card_" .. e.key
 	button.LayoutOrder = order
@@ -241,6 +250,10 @@ local function tile(e: Entry, order: number, parent: Instance)
 	cap.Parent = button
 	Components.padding(button, 6)
 	local tags = { e.t }
+	if e.villain then
+		local stars = VillainValue.stars(State.table("villains")[e.c] or 0)
+		tags = { string.format("%d/%d stars", stars, VillainValue.MAX_STARS) }
+	end
 	if e.m ~= "" then
 		table.insert(tags, Weather.mutationLabel(e.m))
 	end
@@ -252,14 +265,20 @@ local function tile(e: Entry, order: number, parent: Instance)
 	end
 	button.Text = string.format(
 		"%s%s\n%s\n+%s/s\n%s",
-		CardValue.displayName(e.c),
+		if e.villain then VillainValue.displayName(e.c) else CardValue.displayName(e.c),
 		if e.count > 1 then " x" .. e.count else "",
 		table.concat(tags, " · "),
 		Components.money(e.income),
 		if e.sellable then "Sells " .. Components.money(e.value) else "Can't sell"
 	)
 	Components.corner(button, Theme.sizes.smallCorner)
-	if selected[e.key] then
+	if e.villain then
+		Components.stroke(button, Theme.colors.villainFrame) -- villain cards' own frame
+		local stroke = button:FindFirstChildOfClass("UIStroke")
+		if stroke then
+			stroke.Thickness = 3
+		end
+	elseif selected[e.key] then
 		Components.stroke(button, Theme.colors.selected)
 		local stroke = button:FindFirstChildOfClass("UIStroke")
 		if stroke then
@@ -365,7 +384,14 @@ local function render()
 		for _, e in group do
 			total += e.count
 		end
-		Components.label("Heading_" .. rarity, string.format("%s (%d)", rarity, total), "heading", nextOrder(), content)
+		local heading = if rarity == VILLAIN_GROUP then "Villain cards" else rarity
+		Components.label(
+			"Heading_" .. rarity,
+			string.format("%s (%d)", heading, total),
+			"heading",
+			nextOrder(),
+			content
+		)
 		local grid = Components.group("Grid_" .. rarity, nextOrder(), content)
 		local layout = Instance.new("UIGridLayout")
 		layout.CellSize = UDim2.new(1 / 3, -Theme.sizes.gap, 0, Theme.sizes.cardTileSize.Y)
@@ -444,7 +470,15 @@ local function build()
 	modal = m
 
 	State.Changed:Connect(function(keys)
-		if keys.stacks or keys.cards or keys.plot or keys.settings or keys.selectedTier then
+		if
+			keys.stacks
+			or keys.cards
+			or keys.plot
+			or keys.settings
+			or keys.selectedTier
+			or keys.villains
+			or keys.unlockedTiers
+		then
 			Inventory.refresh()
 		end
 	end)
