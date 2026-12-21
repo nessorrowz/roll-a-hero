@@ -3,7 +3,8 @@
 -- comes from the server (DataSync -> State, Player attributes, remotes); the client only sends requests.
 --
 -- Screens: Hud (money, luck, tier, storage, auto-roll, Roll, Odds, Cards, Shop), Reveal, Inventory, Shop,
--- OddsPanel, Popup (offline earnings, confirms, toasts), PlotClient (own plot taps, floating +money).
+-- OddsPanel, Popup (offline earnings, confirms, toasts), PlotClient (own plot taps, floating +money), Battle
+-- (villain-stage fight bars).
 --
 -- Debug keybinds (Studio or DEV_USER_IDS only):  R = toggle auto-roll   T = cycle selected tier (unlocked only)
 --                                                B = buy the next tier
@@ -30,6 +31,7 @@ local Inventory = require(UI:WaitForChild("Inventory"))
 local Shop = require(UI:WaitForChild("Shop"))
 local Popup = require(UI:WaitForChild("Popup"))
 local PlotClient = require(UI:WaitForChild("PlotClient"))
+local Battle = require(UI:WaitForChild("Battle"))
 local State = require(script.Parent:WaitForChild("State"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -81,6 +83,7 @@ end
 -- Screens (built before the first DataSync can arrive, so State.watch picks every update up).
 Hud.build({ openCards = Inventory.open, openShop = Shop.open })
 PlotClient.start()
+Battle.start()
 
 local function selectedTier(): Tiers.Tier
 	local id = mirror.selectedTier

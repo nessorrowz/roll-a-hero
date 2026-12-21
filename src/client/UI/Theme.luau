@@ -32,6 +32,15 @@ Theme.colors = {
 	locked = Color3.fromRGB(60, 62, 72),
 	storageBar = Color3.fromRGB(70, 110, 230),
 	storageFull = Color3.fromRGB(220, 90, 70),
+	-- villain-stage battle panel (Sprint 2)
+	battleTime = Color3.fromRGB(255, 200, 70),
+	battleEnemy = Color3.fromRGB(220, 90, 70),
+	battleBoss = Color3.fromRGB(170, 60, 200),
+	battleTeam = Color3.fromRGB(60, 170, 90),
+	barTrack = Color3.fromRGB(48, 52, 66),
+	-- villain cards in the inventory (CMB-02)
+	villainTile = Color3.fromRGB(90, 30, 40),
+	villainFrame = Color3.fromRGB(255, 80, 90),
 }
 
 Theme.transparency = {
@@ -89,6 +98,9 @@ Theme.sizes = {
 	-- popups and toasts
 	popup = UDim2.fromOffset(420, 260),
 	toastSeconds = 3,
+	-- battle panel
+	battlePanelWidth = 300,
+	battleBarHeight = 22,
 }
 
 -- UIScale = clamp(viewport short side / referenceShortSide, minScale, maxScale). minScale stays 1 (see header).
