@@ -31,6 +31,7 @@ local DataService = require(script.Parent.DataService)
 local DataTemplate = require(script.Parent.DataTemplate)
 local EconomyService = require(script.Parent.EconomyService)
 local InventoryService = require(script.Parent.InventoryService)
+local VillainService = require(script.Parent.VillainService)
 local WeatherService = require(script.Parent.WeatherService)
 
 type Profile = DataService.Profile
@@ -403,17 +404,15 @@ local function startFight(player: Player, profile: Profile, tower: Raids.Tower)
 end
 
 -- Grants one drop. Returns true if the player got something.
-local function grantDrop(player: Player, _profile: Profile, drop: Raids.BossDrop): boolean
+local function grantDrop(profile: Profile, drop: Raids.BossDrop): boolean
 	if drop.kind ~= "villain" then
 		return false -- relic / limited: not in January (Battle.DROP_KINDS keeps them from being rolled)
 	end
-	-- CMB-02 grants the villain card here.
-	warn(string.format("[BattleService] %s rolled villain %s (granting not built yet)", player.Name, drop.id))
-	return false
+	return VillainService.Grant(profile, drop.id) ~= nil
 end
 
 -- Rolls a stage's drop table. Returns the villain id granted ("" = none).
-local function rollDrops(player: Player, profile: Profile, stage: Raids.Stage): string
+local function rollDrops(profile: Profile, stage: Raids.Stage): string
 	local drops = stage.bossDrops
 	if not drops then
 		return ""
@@ -422,7 +421,7 @@ local function rollDrops(player: Player, profile: Profile, stage: Raids.Stage): 
 	local granted = ""
 	for _, drop in drops do
 		if Battle.DROP_KINDS[drop.kind] and rng:NextNumber() < drop.chance * boost then
-			if grantDrop(player, profile, drop) and drop.kind == "villain" then
+			if grantDrop(profile, drop) and drop.kind == "villain" then
 				granted = drop.id
 			end
 		end
@@ -447,7 +446,7 @@ local function finishFight(player: Player, profile: Profile, fight: Fight)
 	if reward > 0 then
 		EconomyService.AddMoney(player, reward, "battle")
 	end
-	local drop = rollDrops(player, profile, stage)
+	local drop = rollDrops(profile, stage)
 	send(player, profile, fight, "cleared", reward, drop)
 	startFight(player, profile, tower)
 end

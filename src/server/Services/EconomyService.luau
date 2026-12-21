@@ -11,6 +11,7 @@ local Rebirths = require(Shared.Config.Rebirths)
 local Tiers = require(Shared.Config.Tiers)
 local CardValue = require(Shared.CardValue)
 local RollMath = require(Shared.RollMath)
+local VillainValue = require(Shared.VillainValue)
 
 local Remotes = require(script.Parent.Parent.Remotes)
 local DataService = require(script.Parent.DataService)
@@ -82,13 +83,16 @@ function EconomyService.SpendMoney(player: Player, amount: number): boolean
 	return true
 end
 
--- Income/s before any online-only bonus: sum over plot cards of money x level x grade x mutation,
--- times the rebirth money boost. No weather, potions, boosts or passes (this is also the offline base).
+-- Income/s before any online-only bonus: sum over plot cards of money x level x grade x mutation (+ villain card
+-- money), times the rebirth money boost. No weather, potions, boosts or passes (this is also the offline base).
 function EconomyService.BaseIncome(profile: Profile): number
 	local total = 0
 	for _, card in InventoryService.PlotCards(profile) do
 		total += CardValue.income(card.c, card.t, card.m, card.g, card.l)
 	end
+	-- Villain cards (CMB-02): moneyMultiplier x referenceMoney[highest tier] x star bonus (0 for hero cards).
+	local data = profile.data
+	total += VillainValue.plotIncome(InventoryService.PlotCards(profile), data.villains, data.unlockedTiers)
 	return total * Rebirths.moneyMultiplier(profile.data.rebirths) * playtestIncome()
 end
 

@@ -4,6 +4,7 @@
 --
 -- Three ways to use it during Play:
 --   1. Chat:  /money 1e6   /weather Aurora   /weather clear   /tier Gold   /slots 5   /resetdata
+--             /villain v001   /drops 100   /stage 1 3   (villain card, drop chance x100, tower 1 at 3 stages cleared)
 --   2. Command bar (Server view):  _G.Dev.setWeather("Doomsday")   _G.Dev.giveMoney(1e9)   _G.Dev.forceSaveFail(true)
 --   3. Properties panel: select ServerScriptService.DevTests.DevCommands and tick the `ForceSaveFail` attribute.
 -- See tests/studio/README.md for the acceptance checks that use these.
@@ -18,6 +19,7 @@ end
 
 local Services = ServerScriptService:WaitForChild("Server"):WaitForChild("Services")
 -- Same Luau VM as Main.server.luau, so these are the very same module tables the game runs on.
+local BattleService = require(Services:WaitForChild("BattleService"))
 local DataService = require(Services:WaitForChild("DataService"))
 local DataTemplate = require(Services:WaitForChild("DataTemplate"))
 local EconomyService = require(Services:WaitForChild("EconomyService"))
@@ -25,6 +27,7 @@ local InventoryService = require(Services:WaitForChild("InventoryService"))
 local LuckService = require(Services:WaitForChild("LuckService"))
 local PurchaseService = require(Services:WaitForChild("PurchaseService"))
 local WeatherService = require(Services:WaitForChild("WeatherService"))
+local VillainService = require(Services:WaitForChild("VillainService"))
 local TestOverrides = require(script.Parent:WaitForChild("TestOverrides"))
 local Tiers = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.Tiers)
 
@@ -149,6 +152,32 @@ function Dev.resetData(who: (Player | string)?)
 	print("[Dev] reset data of " .. player.Name)
 end
 
+-- Gives one copy of a villain card (as if a boss dropped it).
+function Dev.villain(id: string, who: (Player | string)?)
+	local player = resolvePlayer(who)
+	local profile = DataService.Get(player)
+	assert(profile, "profile not loaded")
+	local result = VillainService.Grant(profile, id)
+	assert(result, "unknown villain " .. id)
+	print(string.format("[Dev] %s villain %s -> %d copies, %d stars", player.Name, id, result.copies, result.stars))
+end
+
+-- Multiplies every battle drop chance (1 = normal).
+function Dev.drops(boost: number?)
+	BattleService._dropBoost = math.max(1, boost or 1)
+	print("[Dev] battle drop chance x" .. BattleService._dropBoost)
+end
+
+-- Sets how many stages of a tower are cleared (0..4).
+function Dev.stage(tower: number, cleared: number, who: (Player | string)?)
+	local player = resolvePlayer(who)
+	local profile = DataService.Get(player)
+	assert(profile, "profile not loaded")
+	profile.data.battle[tostring(math.floor(tower))] = math.clamp(math.floor(cleared), 0, 4)
+	DataService.Replicate(player, { "battle" })
+	print(string.format("[Dev] %s tower %d -> %d stages cleared", player.Name, tower, cleared))
+end
+
 -- Chat commands ---------------------------------------------------------------------------------------------------
 
 local function onChatted(player: Player, message: string)
@@ -170,6 +199,14 @@ local function onChatted(player: Player, message: string)
 			Dev.slots(tonumber(arg), player)
 		elseif command == "resetdata" then
 			Dev.resetData(player)
+		elseif command == "villain" then
+			Dev.villain(arg, player)
+		elseif command == "drops" then
+			Dev.drops(tonumber(arg))
+		elseif command == "stage" then
+			local tower, cleared = string.match(arg, "^(%d+)%s+(%d+)$")
+			assert(tower and cleared, "usage: /stage <tower> <cleared 0..4>")
+			Dev.stage(tonumber(tower) :: number, tonumber(cleared) :: number, player)
 		end
 	end)
 	if not ok then
@@ -203,5 +240,6 @@ end)
 _G.Dev = Dev
 print(
 	"[Dev] Studio dev commands ready: _G.Dev.setWeather / giveMoney / forceSaveFail / saveNow / receipts"
-		.. " / setTestProduct / luck / tier / slots / resetData; chat: /money /weather /tier /slots /resetdata"
+		.. " / setTestProduct / luck / tier / slots / resetData / villain / drops / stage;"
+		.. " chat: /money /weather /tier /slots /resetdata /villain /drops /stage"
 )

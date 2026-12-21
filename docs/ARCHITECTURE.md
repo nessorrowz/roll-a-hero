@@ -27,7 +27,7 @@ src/shared  -> ReplicatedStorage.Shared
   Util/Signal.luau
   Util/OddsFormat.luau                  (pure; no require; odds/luck text for the UI)
 src/server  -> ServerScriptService.Server
-  Main.server.luau     start order: Remotes, DataService, GamePasses, WeatherService, LuckService, EconomyService, PlotService, RollService, PurchaseService
+  Main.server.luau     start order: Remotes, DataService, GamePasses, WeatherService, LuckService, EconomyService, PlotService, RollService, PurchaseService, BattleService
   Remotes.luau
   Services/
     DataTemplate.luau  DataService.luau
@@ -248,6 +248,24 @@ PurchaseService._testProducts: { [number]: string }   -- test hook: extra produc
 ```
 ProcessReceipt: receipt `ProductId` -> product (and its key) -> handler (`Rolls` / `Boost`). Unknown ids answer
 NotProcessedYet; id 0 never matches.
+
+### BattleService and VillainService (CMB-01, CMB-02)
+
+```lua
+BattleService.Start()          -- builds Workspace.Towers (Tower1..5, each a `Zone` part) unless one exists; 0.25 s loop
+BattleService.Cleared(player, towerId): number   -- stages cleared (data.battle["1".."5"], 0..4)
+VillainService.Grant(profile, villainId): GrantResult?   -- one copy: new card, +star, or grade rerolls at max stars
+```
+- Zone membership comes from the character position on the server; the client sends nothing. In a zone the player
+  fights the tower's next uncleared stage (a cleared tower farms its boss), leaving or dying cancels, a loss retries
+  after `Raids.retryTime`. Every state change fires `BattleProgress` (`BattleService.Progress`, server clock).
+- Fight math: `shared/BattleMath` (pure, `tests/BattleMath.spec.luau`): team = 4 strongest cards by attack x HP,
+  x (1 + Unit Damage / Unit Health) x mutation buff; win when team attack x HP >= enemy attack x HP; duration
+  max(minFightTime, enemy HP / team attack) / (1 + Raid Fight Speed).
+- Open-decision defaults live in `Config/Battle.luau` (team source, drop kinds, clear pay, mutation buff source).
+- Villain cards: one unique card per villain (`c` = villain id, `t` = "Villain"), copies in `data.villains`. Money
+  `shared/VillainValue` (math in pure `VillainMath`, `tests/VillainMath.spec.luau`), added in
+  `EconomyService.BaseIncome`. Not sellable (no hero stats, so `CardValue.sellable` is false).
 
 ## Player attributes (server -> client)
 

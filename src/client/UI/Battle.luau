@@ -13,6 +13,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local BattleMath = require(Shared:WaitForChild("BattleMath"))
+local VillainValue = require(Shared:WaitForChild("VillainValue"))
 
 local Theme = require(script.Parent.Theme)
 local Components = require(script.Parent.Components)
@@ -228,7 +229,7 @@ local function onProgress(payload: unknown)
 		end
 		Popup.toast(text)
 		if p.drop ~= "" then
-			Popup.toast("New villain card: " .. p.drop .. "!")
+			Popup.toast("Villain drop: " .. VillainValue.displayName(p.drop) .. "!")
 		end
 		return -- the next fight's event follows right away
 	end
