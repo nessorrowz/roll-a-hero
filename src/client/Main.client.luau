@@ -2,8 +2,8 @@
 -- Client entry point. Builds the Sprint 1 screens (UI/*) and forwards server events to them. Everything shown
 -- comes from the server (DataSync -> State, Player attributes, remotes); the client only sends requests.
 --
--- Screens: Hud (money, luck, tier, storage, auto-roll, Roll, Odds, Cards, Shop), Reveal, Inventory, Shop,
--- OddsPanel, Popup (offline earnings, confirms, toasts), PlotClient (own plot taps, floating +money).
+-- Screens: Hud (money, luck, tier, storage, auto-roll, Roll, Odds, Cards, Shop, Upgrades), Reveal, Inventory,
+-- Shop, Upgrades, OddsPanel, Popup (offline earnings, confirms, toasts), PlotClient (own plot taps, floating +money).
 --
 -- Debug keybinds (Studio or DEV_USER_IDS only):  R = toggle auto-roll   T = cycle selected tier (unlocked only)
 --                                                B = buy the next tier
@@ -28,6 +28,7 @@ local Hud = require(UI:WaitForChild("Hud"))
 local Reveal = require(UI:WaitForChild("Reveal"))
 local Inventory = require(UI:WaitForChild("Inventory"))
 local Shop = require(UI:WaitForChild("Shop"))
+local Upgrades = require(UI:WaitForChild("Upgrades"))
 local Popup = require(UI:WaitForChild("Popup"))
 local PlotClient = require(UI:WaitForChild("PlotClient"))
 local State = require(script.Parent:WaitForChild("State"))
@@ -79,7 +80,7 @@ local function formatDuration(seconds: number): string
 end
 
 -- Screens (built before the first DataSync can arrive, so State.watch picks every update up).
-Hud.build({ openCards = Inventory.open, openShop = Shop.open })
+Hud.build({ openCards = Inventory.open, openShop = Shop.open, openUpgrades = Upgrades.open })
 PlotClient.start()
 
 local function selectedTier(): Tiers.Tier
