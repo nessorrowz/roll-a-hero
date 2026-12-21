@@ -1,24 +1,23 @@
 --!strict
--- Server weather state. For now weather only changes through setActive (testing / admin).
+-- Server weather state, driven by the daily schedule (shared/WeatherSchedule.luau, rules in its header):
+-- twelve 2-hour UTC slots, each weather hitting its perDay count through a per-day shuffle seeded from the UTC day
+-- number, plus two 1-hour Doomsdays that preempt normal weather. Every server computes the same schedule, so they
+-- agree without messaging, and a server that starts mid-window joins it with the time left.
 --
--- TODO(schedule, brief section 4): replace manual control with a deterministic daily schedule so every
--- server agrees without messaging:
---   * Seed a Random from the UTC date (e.g. Random.new(year * 10000 + month * 100 + day) from
---     os.date("!*t")), so all servers compute the same schedule for the same day.
---   * Twelve 2-hour slots per day (Weather.SLOT_HOURS). Each slot gets one 30-min common/uncommon weather
---     at a random start inside the slot. The 12 picks are a shuffled bag of 4 Aurora, 4 Comix, 2 Eclipse,
---     2 BloodMoon (matches Weather.perDay).
---   * One 60-min Doomsday per 12-hour half (2 per day), at a random time in that half that does not
---     overlap a common/uncommon weather. Announce it Weather.DOOMSDAY_WARNING (5 min) ahead via
---     Remotes "Notify" / a dedicated warning remote.
---   * Start() computes today's schedule, then a loop (every ~1 s) calls setActive when a window starts
---     (with duration = time left in the window, so late-joining servers line up) and at UTC midnight
---     recomputes the next day's schedule.
+-- A tick every second applies the scheduled window and sends the Doomsday warning (Notify to everyone,
+-- Weather.DOOMSDAY_WARNING seconds ahead, once per Doomsday).
+--
+-- Manual override (setActive, used by the `/weather` dev command): a manual weather replaces the scheduled one until
+-- its own duration runs out; `setActive(nil)` clears the sky until the current scheduled window would have ended.
+-- After that the schedule takes over again.
 
 local Players = game:GetService("Players")
 
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Weather = require(Shared.Config.Weather)
+local WeatherSchedule = require(Shared.WeatherSchedule)
+-- The generated table has more fields than WeatherSchedule.Data reads; the cast keeps the arrays' types simple.
+local GeneratedWeather: WeatherSchedule.Data = require(Shared.Config.Generated.Weather) :: any
 local Signal = require(Shared.Util.Signal)
 
 local Remotes = require(script.Parent.Parent.Remotes)
@@ -27,10 +26,13 @@ local WeatherService = {}
 
 WeatherService.Changed = Signal.new() :: Signal.Signal<Weather.Weather?>
 
+local TICK_SECONDS = 1
+
 local current: Weather.Weather? = nil
 local endsAt: number? = nil -- os.time() when the current weather ends
--- Bumped on every change, so a pending auto-expire from an older setActive does nothing.
-local generation = 0
+-- Manual override: weather id ("" = clear sky) until os.time() reaches `untilTime`.
+local manual: { id: string, untilTime: number }? = nil
+local warned: { [number]: true } = {} -- Doomsday startsAt -> warning sent
 
 function WeatherService.active(): Weather.Weather?
 	return current
@@ -41,34 +43,62 @@ function WeatherService.endsAt(): number?
 	return endsAt
 end
 
--- Sets (id) or clears (nil) the weather. Expires after `duration` seconds (default: the weather's own duration).
+-- Today's schedule (UTC), for dev tools.
+function WeatherService.today(): { WeatherSchedule.Window }
+	return WeatherSchedule.forDay(GeneratedWeather, WeatherSchedule.dayOf(os.time()), Weather.ENABLED)
+end
+
+-- Changes the state and tells everyone, only if something changed.
+local function apply(weather: Weather.Weather?, newEndsAt: number?)
+	if weather == current and newEndsAt == endsAt then
+		return
+	end
+	current = weather
+	endsAt = if weather then newEndsAt else nil
+	WeatherService.Changed:Fire(weather)
+	Remotes.event("WeatherChanged"):FireAllClients(if weather then weather.id else nil, endsAt)
+end
+
+local function tick()
+	local now = os.time()
+
+	if manual and now >= manual.untilTime then
+		manual = nil
+	end
+	if manual then
+		local weather = if manual.id ~= "" then Weather.byId[manual.id] else nil
+		apply(weather, if weather then manual.untilTime else nil)
+	else
+		local window = WeatherSchedule.at(GeneratedWeather, now, Weather.ENABLED)
+		local weather = if window then Weather.byId[window.id] else nil
+		apply(weather, if window and weather then window.endsAt else nil)
+	end
+
+	local pending = WeatherSchedule.pendingDoomsday(GeneratedWeather, now, Weather.ENABLED)
+	if pending and not warned[pending.startsAt] then
+		warned[pending.startsAt] = true
+		local minutes = math.max(1, math.ceil((pending.startsAt - now) / 60))
+		Remotes.event("Notify")
+			:FireAllClients(string.format("Doomsday begins in %d minute%s!", minutes, if minutes == 1 then "" else "s"))
+	end
+end
+
+-- Manual override (dev / admin): sets `id` for `duration` seconds (default: the weather's own duration), or with
+-- id nil clears the sky until the current scheduled window ends.
 function WeatherService.setActive(id: string?, duration: number?)
-	local weather: Weather.Weather? = nil
+	local now = os.time()
 	if id ~= nil then
-		weather = Weather.byId[id]
+		local weather = Weather.byId[id]
 		if not weather then
 			warn("[WeatherService] unknown weather " .. id)
 			return
 		end
-	end
-
-	generation += 1
-	local myGeneration = generation
-	current = weather
-	if weather then
-		local length = duration or weather.duration
-		endsAt = os.time() + length
-		task.delay(length, function()
-			if generation == myGeneration then
-				WeatherService.setActive(nil)
-			end
-		end)
+		manual = { id = id, untilTime = now + math.max(1, duration or weather.duration) }
 	else
-		endsAt = nil
+		local window = WeatherSchedule.at(GeneratedWeather, now, Weather.ENABLED)
+		manual = if window then { id = "", untilTime = window.endsAt } else nil
 	end
-
-	WeatherService.Changed:Fire(weather)
-	Remotes.event("WeatherChanged"):FireAllClients(if weather then weather.id else nil, endsAt)
+	tick()
 end
 
 function WeatherService.Start()
@@ -77,9 +107,20 @@ function WeatherService.Start()
 		Remotes.event("WeatherChanged"):FireClient(player, if current then current.id else nil, endsAt)
 	end
 	Players.PlayerAdded:Connect(sendCurrent)
+
+	tick()
 	for _, player in Players:GetPlayers() do
 		sendCurrent(player)
 	end
+	task.spawn(function()
+		while true do
+			task.wait(TICK_SECONDS)
+			local ok, err = pcall(tick)
+			if not ok then
+				warn("[WeatherService] tick failed: " .. tostring(err))
+			end
+		end
+	end)
 end
 
 return WeatherService

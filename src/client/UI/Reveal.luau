@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Rarities = require(Shared:WaitForChild("Config"):WaitForChild("Rarities"))
 local CardValue = require(Shared:WaitForChild("CardValue"))
+local Weather = require(Shared:WaitForChild("Config"):WaitForChild("Weather"))
 
 local Theme = require(script.Parent.Theme)
 local Components = require(script.Parent.Components)
@@ -122,7 +123,7 @@ local function showBig(r: RollResult)
 	card.BackgroundColor3 = color
 	setLabel(card, "Rarity", r.rarity, text)
 	setLabel(card, "Name", CardValue.displayName(r.id), text)
-	setLabel(card, "Mutation", if r.mutation ~= "" then r.mutation .. " mutation!" else "", text)
+	setLabel(card, "Mutation", if r.mutation ~= "" then Weather.mutationLabel(r.mutation) .. " mutation!" else "", text)
 	setLabel(card, "Tier", r.tier .. " tier", text)
 	setLabel(
 		card,
@@ -167,7 +168,7 @@ local function tick(r: RollResult)
 		"%s\n%s%s",
 		CardValue.displayName(r.id),
 		r.rarity,
-		if r.sold then " · sold" elseif r.mutation ~= "" then " · " .. r.mutation else ""
+		if r.sold then " · sold" elseif r.mutation ~= "" then " · " .. Weather.mutationLabel(r.mutation) else ""
 	)
 	Components.corner(tile, Theme.sizes.smallCorner)
 	tile.Parent = list

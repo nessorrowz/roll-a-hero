@@ -125,6 +125,34 @@ test("mutationChance: rank multipliers", function()
 	near(RollMath.mutationChance(0.01, 5, mult), 0.001, 1e-12)
 end)
 
+test("mutationChance: Doomsday uses the sheet's chanceLowest at rank 0 and chanceTop at the top rank", function()
+	local W = require("../src/shared/Config/Generated/Weather")
+	local d = W.doomsday
+	local mult = W.mutationRankMult
+	near(RollMath.mutationChance(d.chanceLowest, 0, mult, d.chanceTop), d.chanceLowest, 1e-12, "rank 0")
+	near(RollMath.mutationChance(d.chanceLowest, #mult - 1, mult, d.chanceTop), d.chanceTop, 1e-12, "top rank")
+	near(RollMath.mutationChance(d.chanceLowest, 2, mult, d.chanceTop), d.chanceLowest * mult[3], 1e-12, "rank 2")
+	near(RollMath.mutationChance(0.05, 5, { 1, 0.8, 0.6, 0.4, 0.2, 0.1 }, nil), 0.005, 1e-12, "no override")
+end)
+
+test(
+	"cardIncome: mutation money multiplies income (sheet: Aurora x1.5, Comix x1.3, DOOMED x1.8, Eclipse x1)",
+	function()
+		local W = require("../src/shared/Config/Generated/Weather")
+		local money: { [string]: number } = {}
+		for _, w in W.weathers do
+			money[w.id] = w.mutation.money
+		end
+		near(money.Aurora, 1.5, 1e-12, "Aurora")
+		near(money.Comix, 1.3, 1e-12, "Comix")
+		near(money.Eclipse, 1, 1e-12, "Eclipse")
+		near(W.doomsday.mutation.money, 1.8, 1e-12, "DOOMED")
+		local plain = RollMath.cardIncome(100, 1, 1, 1)
+		near(RollMath.cardIncome(100, 1, 1, money.Aurora), plain * 1.5, 1e-9, "Aurora income")
+		near(RollMath.cardIncome(100, 1, 1, W.doomsday.mutation.money), plain * 1.8, 1e-9, "DOOMED income")
+	end
+)
+
 test("gradeProbabilities: level 0 keeps sheet weights (D 43, C 30, B 21, A 5.4, S 0.5, SS 0.09, SSS 0.01)", function()
 	local probs = RollMath.gradeProbabilities(GRADES, 0, 0.05)
 	local expected = { 0.43, 0.30, 0.21, 0.054, 0.005, 0.0009, 0.0001 }

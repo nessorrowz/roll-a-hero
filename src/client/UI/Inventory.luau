@@ -17,6 +17,7 @@ local Config = Shared:WaitForChild("Config")
 local Rarities = require(Config:WaitForChild("Rarities"))
 local Tiers = require(Config:WaitForChild("Tiers"))
 local CardValue = require(Shared:WaitForChild("CardValue"))
+local Weather = require(Config:WaitForChild("Weather"))
 
 local Theme = require(script.Parent.Theme)
 local Components = require(script.Parent.Components)
@@ -241,7 +242,7 @@ local function tile(e: Entry, order: number, parent: Instance)
 	Components.padding(button, 6)
 	local tags = { e.t }
 	if e.m ~= "" then
-		table.insert(tags, e.m)
+		table.insert(tags, Weather.mutationLabel(e.m))
 	end
 	if e.g ~= "" then
 		table.insert(tags, "Grade " .. e.g)

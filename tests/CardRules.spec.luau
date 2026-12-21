@@ -23,6 +23,12 @@ local function check(condition: boolean, label: string?)
 	end
 end
 
+local function eq(actual: any, expected: any, label: string?)
+	if actual ~= expected then
+		error(string.format("%s: expected %s, got %s", label or "value", tostring(expected), tostring(actual)), 2)
+	end
+end
+
 local TOP, NONE, DOOMED = 5, "", "Doomed"
 local defaults: CardRules.Settings = {
 	autoSell = true,
@@ -54,6 +60,18 @@ test("mutated cards are kept from the 3rd rarity (rank 2) up; lower mutated card
 	check(sells(0, "BloodMoon"), "mutated rank 0 sells")
 	check(CardRules.alwaysKept(2, "Comix", defaults, TOP, NONE, DOOMED), "mutated rank 2 always kept")
 	check(not CardRules.alwaysKept(2, NONE, defaults, TOP, NONE, DOOMED), "plain rank 2 not always kept")
+end)
+
+test("DOOMED is kept at every rank; every mutation id is kept from rank 2 under the defaults", function()
+	for rank = 0, TOP do
+		check(not sells(rank, DOOMED), "doomed rank " .. rank)
+		check(CardRules.alwaysKept(rank, DOOMED, defaults, TOP, NONE, DOOMED), "doomed always kept " .. rank)
+	end
+	for _, id in { "Aurora", "Comix", "Eclipse", "BloodMoon" } do
+		for rank = 0, TOP do
+			eq(CardRules.alwaysKept(rank, id, defaults, TOP, NONE, DOOMED), rank >= 2, id .. " rank " .. rank)
+		end
+	end
 end)
 
 test("auto-sell off sells nothing on the spot", function()
