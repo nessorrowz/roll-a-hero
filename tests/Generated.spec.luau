@@ -259,6 +259,20 @@ test("SkillTree: Game.SKILL keys exist; Luck Power level 20 costs 24.9B", functi
 	eq(table.concat(byId.GradeLuck.targets or {}, "/"), "B/A/S/SS/SSS", "Grade Luck targets")
 end)
 
+test("SkillTree: Game.SKILL copies match the sheet (max level and per-level size)", function()
+	local Game = require("../src/shared/Config/Game")
+	local byId: { [string]: SkillTree.Skill } = {}
+	for _, s in SkillTree.skills do
+		byId[s.id] = s
+	end
+	for id, copy in Game.SKILL do
+		local skill = byId[id]
+		check(skill ~= nil, "Game.SKILL." .. id .. " is in the sheet")
+		eq(copy.max, skill.maxLevel, id .. " max")
+		near(copy.perLevel, math.abs(skill.perLevel), 1e-12, id .. " perLevel")
+	end
+end)
+
 test("Upgrades: formula constants and tier factors", function()
 	eq(Upgrades.maxLevel, 100, "max level")
 	eq(Upgrades.costBase, 90, "cost base")
