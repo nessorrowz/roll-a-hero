@@ -24,6 +24,7 @@ local Hud = {}
 export type Actions = {
 	openCards: () -> (),
 	openShop: () -> (),
+	openStore: () -> (),
 }
 
 local function remote(name: string): RemoteEvent
@@ -133,6 +134,12 @@ function Hud.build(actions: Actions)
 	fill.BorderSizePixel = 0
 	Components.corner(fill, UDim.new(1, 0))
 	fill.Parent = track
+
+	-- Robux store (MON-01/02), top right so the bottom bar keeps room for gameplay buttons.
+	local store = Components.button("Store", "Store", Theme.colors.accent, UDim2.new(0, 96, 1, 0), top)
+	store.LayoutOrder = 5
+	store.TextColor3 = Theme.colors.backdrop
+	store.Activated:Connect(actions.openStore)
 
 	-- bottom bar -----------------------------------------------------------------------------------------------------
 	local bottom = bar("Bottom", Theme.sizes.hudBottomHeight, false, gui)

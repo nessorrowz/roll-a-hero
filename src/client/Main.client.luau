@@ -28,9 +28,11 @@ local Hud = require(UI:WaitForChild("Hud"))
 local Reveal = require(UI:WaitForChild("Reveal"))
 local Inventory = require(UI:WaitForChild("Inventory"))
 local Shop = require(UI:WaitForChild("Shop"))
+local Store = require(UI:WaitForChild("Store"))
 local Popup = require(UI:WaitForChild("Popup"))
 local PlotClient = require(UI:WaitForChild("PlotClient"))
 local State = require(script.Parent:WaitForChild("State"))
+local VipChat = require(script.Parent:WaitForChild("VipChat"))
 
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 local player = Players.LocalPlayer
@@ -79,7 +81,8 @@ local function formatDuration(seconds: number): string
 end
 
 -- Screens (built before the first DataSync can arrive, so State.watch picks every update up).
-Hud.build({ openCards = Inventory.open, openShop = Shop.open })
+Hud.build({ openCards = Inventory.open, openShop = Shop.open, openStore = Store.open })
+VipChat.start()
 PlotClient.start()
 
 local function selectedTier(): Tiers.Tier
