@@ -353,7 +353,7 @@ what DataSync, the server remotes and player attributes say, and only sends requ
   scales up (viewport short side / 720, clamped 1..1.5) and scale-sized frames divide by it, so nothing overflows
   and no touch target drops below 48 px.
 - **Debug input**: Main.client binds R/T/B only in Studio or for `DEV_USER_IDS` (top of Main.client.luau).
-- **Screens**: `Hud` (money, luck button -> odds panel with breakdown, tier, storage bar; Auto, Roll, Odds, Cards,
+- **Screens**: `Hud` (money, luck button -> odds panel with breakdown, tier, storage bar; Auto, Roll, Cards,
   Shop), `Reveal` (best card of a batch big, rest in a ticker; big during auto-roll only for rank >= 4 or mutated;
   tap to skip), `Inventory` (rarity groups, tier filter, multi-select sell with confirm for graded / mutated /
   levelled cards, auto-sell settings; `Inventory.pick(slot)` is the plot card picker), `Shop` (8 tiers, Buy /
