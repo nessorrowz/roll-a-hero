@@ -4,6 +4,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local EVENTS = {
 	-- client -> server
@@ -66,6 +67,18 @@ function Remotes.func(name: string): RemoteFunction
 	local remote = functions[name]
 	assert(remote, "unknown RemoteFunction " .. name .. " (or Remotes.Start not called)")
 	return remote
+end
+
+-- Studio-only test hook (tests/studio/Smoke.luau): the server function behind a client remote, registered by the
+-- service that connects it, so the smoke test calls exactly what a client request reaches (rate limit and
+-- validation included). Nothing is registered outside Studio.
+export type Handler = (Player, ...any) -> ...any
+Remotes._handlers = {} :: { [string]: Handler }
+
+function Remotes.expose(name: string, handler: Handler)
+	if RunService:IsStudio() then
+		Remotes._handlers[name] = handler
+	end
 end
 
 -- Token-bucket rate limit per player per remote. Returns false when the call must be dropped.

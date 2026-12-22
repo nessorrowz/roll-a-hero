@@ -341,6 +341,7 @@ function RollService.Start()
 	Remotes.event("SelectTier").OnServerEvent:Connect(onSelectTier)
 	Remotes.event("RollOnce").OnServerEvent:Connect(onRollOnce)
 	Remotes.func("RerollGrade").OnServerInvoke = onRerollGrade
+	Remotes.expose("RerollGrade", onRerollGrade)
 	-- Luck and its republishing (load, weather, passes, boosts) live in LuckService, started by Main.
 
 	Players.PlayerRemoving:Connect(function(player)

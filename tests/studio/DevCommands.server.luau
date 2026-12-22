@@ -5,6 +5,7 @@
 -- Three ways to use it during Play:
 --   1. Chat:  /money 1e6   /weather Aurora   /weather clear   /weather schedule   /tier Gold   /slots 5   /resetdata
 --             /villain v001   /drops 100   /stage 1 3   (villain card, drop chance x100, tower 1 at 3 stages cleared)
+--             /smoke   (automated smoke test of the core game; save backed up and restored, see Smoke.luau)
 --   2. Command bar (Server view):  _G.Dev.setWeather("Doomsday")   _G.Dev.giveMoney(1e9)   _G.Dev.forceSaveFail(true)
 --   3. Properties panel: select ServerScriptService.DevTests.DevCommands and tick the `ForceSaveFail` attribute.
 -- See tests/studio/README.md for the acceptance checks that use these.
@@ -28,6 +29,7 @@ local LuckService = require(Services:WaitForChild("LuckService"))
 local PurchaseService = require(Services:WaitForChild("PurchaseService"))
 local WeatherService = require(Services:WaitForChild("WeatherService"))
 local VillainService = require(Services:WaitForChild("VillainService"))
+local Smoke = require(script.Parent:WaitForChild("Smoke"))
 local TestOverrides = require(script.Parent:WaitForChild("TestOverrides"))
 local Tiers = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.Tiers)
 
@@ -197,6 +199,12 @@ function Dev.stage(tower: number, cleared: number, who: (Player | string)?)
 	print(string.format("[Dev] %s tower %d -> %d stages cleared", player.Name, tower, cleared))
 end
 
+-- One-command smoke test of the core game (tests/studio/Smoke.luau): backs up the player's save, runs every check,
+-- restores the save. Prints PASS / FAIL lines and `SMOKE: N passed, M failed` last.
+function Dev.smoke(who: (Player | string)?): (number, number)
+	return Smoke.run(resolvePlayer(who), Dev)
+end
+
 -- Chat commands ---------------------------------------------------------------------------------------------------
 
 local function onChatted(player: Player, message: string)
@@ -230,6 +238,8 @@ local function onChatted(player: Player, message: string)
 			local tower, cleared = string.match(arg, "^(%d+)%s+(%d+)$")
 			assert(tower and cleared, "usage: /stage <tower> <cleared 0..4>")
 			Dev.stage(tonumber(tower) :: number, tonumber(cleared) :: number, player)
+		elseif command == "smoke" then
+			Dev.smoke(player)
 		end
 	end)
 	if not ok then
@@ -263,6 +273,6 @@ end)
 _G.Dev = Dev
 print(
 	"[Dev] Studio dev commands ready: _G.Dev.setWeather / weatherSchedule / giveMoney / forceSaveFail / saveNow"
-		.. " / receipts / setTestProduct / luck / tier / slots / resetData / villain / drops / stage;"
-		.. " chat: /money /weather /tier /slots /resetdata /villain /drops /stage"
+		.. " / receipts / setTestProduct / luck / tier / slots / resetData / villain / drops / stage / smoke;"
+		.. " chat: /money /weather /tier /slots /resetdata /villain /drops /stage /smoke"
 )

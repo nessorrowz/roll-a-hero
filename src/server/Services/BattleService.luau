@@ -571,6 +571,7 @@ end
 function BattleService.Start()
 	loadZones()
 	Remotes.event("SetBattleTeam").OnServerEvent:Connect(onSetBattleTeam)
+	Remotes.expose("SetBattleTeam", onSetBattleTeam)
 	Players.PlayerRemoving:Connect(function(player)
 		fights[player] = nil
 	end)
