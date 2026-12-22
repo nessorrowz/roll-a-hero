@@ -55,9 +55,14 @@ local GRADE_KEYS = { "cards", "stacks", "nextCardUid", "gradeRerolls" }
 
 local rng = Random.new()
 
+-- 5% slack on a manual roll so a client tapping exactly on its own countdown is not dropped by network jitter.
+local MANUAL_SLACK = 0.05
+
 -- Per-player state (cleared on leave).
-local accumulator: { [Player]: number } = {} -- seconds banked toward the next auto-roll
-local lastManualRoll: { [Player]: number } = {} -- os.clock() of the last accepted RollOnce
+-- The ONE roll clock: seconds banked toward the next roll. Auto-roll and the manual Roll button both spend it
+-- (RollMath.takeAutoRolls / takeManualRoll), so together they never exceed one roll per interval.
+-- A player with no entry yet (just joined) starts with one interval banked: the first roll is ready at once.
+local rollBank: { [Player]: number } = {}
 
 -- Grades.list narrowed to RollMath's input type (Luau tables are invariant, so build the list once).
 local gradeWeights: { RollMath.GradeWeight } = {}
@@ -155,15 +160,15 @@ local function deliver(player: Player, profile: Profile, results: { RollResult }
 	InventoryService.PublishStorage(profile)
 end
 
--- One roll of an unlocked tier. nil if the player is not loaded or the tier is locked/unknown.
--- Does not replicate or notify the client; callers batch that.
-function RollService.RollOnce(player: Player, tierId: string): RollResult?
+-- One roll of the player's SELECTED tier at the published luck (the odds the panel shows). nil if the player is
+-- not loaded. No other tier can be rolled here: odds are only disclosed for the selected tier.
+-- Does not spend the roll clock, replicate or notify the client; callers own that.
+function RollService.RollOnce(player: Player): RollResult?
 	local profile = DataService.Get(player)
-	local tier = Tiers.byId[tierId]
-	if not profile or not tier or not profile.data.unlockedTiers[tier.id] then
+	if not profile then
 		return nil
 	end
-	return rollOne(player, profile, tier, LuckService.luck(player, tier.id), true)
+	return rollOne(player, profile, LuckService.selectedTier(profile), LuckService.rollLuck(player), true)
 end
 
 -- Instant rolls of the player's SELECTED tier for a developer product: the same tier and luck the odds
@@ -177,7 +182,7 @@ function RollService.GrantPaidRolls(player: Player, n: number): { RollResult }
 	end
 	local count = math.clamp(math.floor(n), 0, MAX_PAID_ROLLS)
 	local tier = LuckService.selectedTier(profile)
-	local luck = LuckService.luck(player, tier.id)
+	local luck = LuckService.rollLuck(player)
 	for _ = 1, count do
 		table.insert(results, rollOne(player, profile, tier, luck, false))
 	end
@@ -185,45 +190,49 @@ function RollService.GrantPaidRolls(player: Player, n: number): { RollResult }
 	return results
 end
 
--- Auto-roll step for one player: bank dt, roll once per full interval.
-local function autoRollTick(player: Player, dt: number)
+local function rollsPerInterval(player: Player): number
+	return math.max(1, math.floor(GamePasses.perk(player, "rollsPerTick")))
+end
+
+-- `rolls` intervals' worth of pulls (each x the Double Roll perk) of the selected tier at the published luck.
+local function rollBatch(player: Player, profile: Profile, rolls: number)
+	local perInterval = rollsPerInterval(player)
+	local tier = LuckService.selectedTier(profile)
+	local luck = LuckService.rollLuck(player)
+	local results: { RollResult } = {}
+	for _ = 1, rolls * perInterval do
+		table.insert(results, rollOne(player, profile, tier, luck, true))
+	end
+	deliver(player, profile, results)
+end
+
+-- Roll-clock step for one player: bank dt (also with auto-roll off, so the manual button has its budget), and
+-- with auto-roll on spend every full interval. With auto-roll off the bank holds at most one interval (one
+-- manual roll ready); with it on, Game.ROLL_ACCUMULATOR_CAP intervals so a lag spike cannot burst many rolls.
+local function rollTick(player: Player, dt: number)
 	local profile = DataService.Get(player)
 	if not profile then
 		return
 	end
-
-	local data = profile.data
-	if not data.autoRoll then
-		accumulator[player] = 0
-		return
-	end
-
+	local auto = profile.data.autoRoll
 	local interval = RollService.Interval(player, profile)
-	-- Cap the bank so a lag spike cannot burst out many rolls at once.
-	local banked = math.min((accumulator[player] or 0) + dt, interval * Game.ROLL_ACCUMULATOR_CAP)
-	if banked < interval then
-		accumulator[player] = banked
+	local cap = if auto then Game.ROLL_ACCUMULATOR_CAP else 1
+	local bank = RollMath.bankRollTime(rollBank[player] or interval, dt, interval, cap)
+	if not auto then
+		rollBank[player] = bank
 		return
 	end
-
-	local perInterval = math.max(1, math.floor(GamePasses.perk(player, "rollsPerTick")))
-	local tier = LuckService.selectedTier(profile)
-	local luck = LuckService.luck(player, tier.id)
-	local results: { RollResult } = {}
-	while banked >= interval do
-		banked -= interval
-		for _ = 1, perInterval do
-			table.insert(results, rollOne(player, profile, tier, luck, true))
-		end
+	local due
+	due, bank = RollMath.takeAutoRolls(bank, interval)
+	rollBank[player] = bank
+	if due > 0 then
+		rollBatch(player, profile, due) -- one batch per tick per player
 	end
-	accumulator[player] = banked
-
-	-- One batch per tick per player.
-	deliver(player, profile, results)
 end
 
--- Manual roll button: one roll (x the Double Roll perk) of the selected tier. Gated by the same interval as
--- auto-roll, so tapping fast cannot out-roll the timer. Works with auto-roll on or off.
+-- Manual roll button: one roll (x the Double Roll perk) of the selected tier, paid from the same roll clock as
+-- auto-roll. With auto-roll on, a tap takes the next auto roll's time instead of adding a roll, so tapping can
+-- never out-roll the timer. Works with auto-roll on or off.
 local function onRollOnce(player: Player)
 	if not Remotes.allow(player, "RollOnce", 2, 3) then
 		return
@@ -232,20 +241,13 @@ local function onRollOnce(player: Player)
 	if not profile then
 		return
 	end
-	local now = os.clock()
 	local interval = RollService.Interval(player, profile)
-	-- 5% slack so a client tapping exactly on its own countdown is not dropped by network jitter.
-	if now - (lastManualRoll[player] or -math.huge) < interval * 0.95 then
+	local ok, bank = RollMath.takeManualRoll(rollBank[player] or interval, interval, MANUAL_SLACK)
+	if not ok then
 		return
 	end
-	lastManualRoll[player] = now
-	local tier = LuckService.selectedTier(profile)
-	local luck = LuckService.luck(player, tier.id)
-	local results: { RollResult } = {}
-	for _ = 1, math.max(1, math.floor(GamePasses.perk(player, "rollsPerTick"))) do
-		table.insert(results, rollOne(player, profile, tier, luck, true))
-	end
-	deliver(player, profile, results)
+	rollBank[player] = bank
+	rollBatch(player, profile, 1)
 end
 
 local function onToggleAutoRoll(player: Player, enabled: unknown)
@@ -259,8 +261,8 @@ local function onToggleAutoRoll(player: Player, enabled: unknown)
 	if not profile then
 		return
 	end
+	-- The roll clock keeps running: toggling never adds or removes banked time beyond the caps in rollTick.
 	profile.data.autoRoll = enabled
-	accumulator[player] = 0
 	DataService.Replicate(player, { "autoRoll" })
 end
 
@@ -342,8 +344,7 @@ function RollService.Start()
 	-- Luck and its republishing (load, weather, passes, boosts) live in LuckService, started by Main.
 
 	Players.PlayerRemoving:Connect(function(player)
-		accumulator[player] = nil
-		lastManualRoll[player] = nil
+		rollBank[player] = nil
 	end)
 
 	task.spawn(function()
@@ -355,7 +356,7 @@ function RollService.Start()
 			last = now
 			for _, player in Players:GetPlayers() do
 				-- One player's error must not stop everyone's rolls.
-				local ok, err = pcall(autoRollTick, player, dt)
+				local ok, err = pcall(rollTick, player, dt)
 				if not ok then
 					warn("[RollService] auto-roll failed for " .. player.Name .. ": " .. tostring(err))
 				end

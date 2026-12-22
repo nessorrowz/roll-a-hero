@@ -206,6 +206,67 @@ test("rollInterval: reduction, pass divisor and floor", function()
 	near(RollMath.rollInterval(1.1, 2.0, 1, 0.3), 0.3, 1e-12)
 end)
 
+test("roll clock: auto banks and rolls once per interval, capped", function()
+	local bank = RollMath.bankRollTime(0, 2.5, 1, 2)
+	near(bank, 2, 1e-12, "capped at 2 intervals")
+	local count, left = RollMath.takeAutoRolls(bank, 1)
+	check(count == 2, "two rolls due")
+	near(left, 0, 1e-12)
+	local none, same = RollMath.takeAutoRolls(0.99, 1)
+	check(none == 0 and same == 0.99, "nothing due below one interval")
+	check(RollMath.bankRollTime(0 / 0, 0.5, 1, 2) == 0.5, "NaN bank resets")
+end)
+
+test("roll clock: manual uses 5% slack but pays it back", function()
+	local ok, bank = RollMath.takeManualRoll(0.94, 1, 0.05)
+	check(not ok and bank == 0.94, "too early")
+	ok, bank = RollMath.takeManualRoll(0.95, 1, 0.05)
+	check(ok, "within slack")
+	near(bank, -0.05, 1e-12, "debt")
+	-- the next roll needs a full interval of new time
+	ok = RollMath.takeManualRoll(bank + 0.99, 1, 0.05)
+	check(not ok, "debt is paid back first")
+end)
+
+test("roll clock: auto + manual spamming together never beat 1 roll per interval", function()
+	for _, interval in { 1, 1.7, 3 } do
+		local bank, rolls, t = 0, 0, 0
+		local total, dt = 600, 0.25
+		while t < total do
+			bank = RollMath.bankRollTime(bank, dt, interval, 2)
+			local n
+			n, bank = RollMath.takeAutoRolls(bank, interval)
+			rolls += n
+			-- a client tapping several times between ticks
+			for _ = 1, 3 do
+				local ok
+				ok, bank = RollMath.takeManualRoll(bank, interval, 0.05)
+				if ok then
+					rolls += 1
+				end
+			end
+			t += dt
+		end
+		local expected = math.floor(total / interval)
+		check(rolls <= expected + 1, string.format("%d rolls in %ds at %.1fs", rolls, total, interval))
+		check(rolls >= expected - 1, "no throughput lost either")
+	end
+end)
+
+test("roll clock: manual only (auto off, bank cap 1 interval) is also 1 per interval", function()
+	local bank, rolls = 0, 0
+	for _ = 1, 6000 do -- 300 s in 0.05 s steps
+		bank = RollMath.bankRollTime(bank, 0.05, 2, 1)
+		local ok
+		ok, bank = RollMath.takeManualRoll(bank, 2, 0.05)
+		if ok then
+			rolls += 1
+		end
+	end
+	check(rolls <= 151, tostring(rolls))
+	check(rolls >= 149, tostring(rolls))
+end)
+
 print(string.format("\n%d passed, %d failed", passed, failed))
 if failed > 0 then
 	error(string.format("%d test(s) failed", failed))

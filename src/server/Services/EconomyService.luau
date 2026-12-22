@@ -223,6 +223,7 @@ local function onBuyTier(player: Player, tierId: unknown)
 	moneyDirty[player] = nil
 	DataService.Replicate(player, { "money", "unlockedTiers", "selectedTier" })
 	LuckService.refresh(player) -- the roll tier changed
+	InventoryService.PlotChanged:Fire(player) -- villain stand income depends on the highest unlocked tier
 	DataService.SaveNow(player, "buyTier")
 end
 

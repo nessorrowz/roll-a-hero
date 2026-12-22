@@ -80,13 +80,18 @@ local function stackValue(charId: string, tier: string, mutation: string): numbe
 	return CardValue.sellPrice(charId, tier, mutation, "", 1)
 end
 
--- Sells the lowest-value fresh card that is not always-kept. Returns its stack key and coins, or nil if every
--- fresh card is always-kept (storage then stays over the limit: those cards are never sold automatically).
-local function sellLowestFresh(profile: Profile): (string?, number)
+-- Most fresh cards one pull may sell to bring storage back under its limit (storage can sit far over it after an
+-- Unplace, a villain grant or a lost storage pass; it recovers over a few pulls instead of in one huge sale).
+local MAX_SALES_PER_PULL = 50
+
+-- Sells up to `count` of the lowest-value fresh cards that are not always-kept (cheapest first, ties by stack key,
+-- like CardRules.lowestValue). Returns the coins and the stack keys sold from. Sells fewer if every other fresh
+-- card is always-kept (storage then stays over the limit: those cards are never sold automatically).
+local function sellLowestFresh(profile: Profile, count: number): (number, { [string]: boolean })
 	local data = profile.data
 	local candidates: { CardRules.Candidate } = {}
-	for key, count in data.stacks do
-		if count > 0 then
+	for key, copies in data.stacks do
+		if copies > 0 then
 			local charId, tier, mutation = DataTemplate.parseStackKey(key)
 			local rank = rankOf(charId, tier)
 			if rank and CardValue.sellable(charId, tier) and not alwaysKept(profile, rank, mutation) then
@@ -94,23 +99,39 @@ local function sellLowestFresh(profile: Profile): (string?, number)
 			end
 		end
 	end
-	local victim = CardRules.lowestValue(candidates)
-	if not victim then
-		return nil, 0
+	table.sort(candidates, function(a, b)
+		if a.value ~= b.value then
+			return a.value < b.value
+		end
+		return a.key < b.key
+	end)
+
+	local coins = 0
+	local soldKeys: { [string]: boolean } = {}
+	local left = count
+	for _, victim in candidates do
+		if left <= 0 then
+			break
+		end
+		local copies = data.stacks[victim.key]
+		local take = math.min(copies, left)
+		data.stacks[victim.key] = if copies <= take then nil else copies - take
+		coins += victim.value * take
+		soldKeys[victim.key] = true
+		left -= take
 	end
-	local count = data.stacks[victim.key]
-	data.stacks[victim.key] = if count <= 1 then nil else count - 1
-	return victim.key, victim.value
+	return coins, soldKeys
 end
 
 export type PullOutcome = "stacked" | "sold"
 
--- Adds one fresh pull. Returns "sold" if the pull itself was sold (auto-sell, or it was the cheapest card when
--- storage was full), and the coins earned by any sale (the caller pays them out).
+-- Adds one fresh pull. Returns "sold" if the pull itself was sold (auto-sell, or a copy of its own stack was among
+-- the cheapest cards sold for room), and the coins earned by any sale (the caller pays them out).
 -- Auto-sell sells pulls below settings.autoSellBelowRank; DOOMED, top-rank and mutated cards at rank >=
--- settings.keepMutatedFromRank are always kept. When storage is over its limit, the lowest-value fresh card that
--- is not always-kept is sold (that may be this pull). This applies with auto-sell off too: storage never grows
--- past the limit with sellable cards.
+-- settings.keepMutatedFromRank are always kept. While storage is over its limit, the lowest-value fresh cards that
+-- are not always-kept are sold (that may be this pull), up to MAX_SALES_PER_PULL per pull. This applies with
+-- auto-sell off too: storage never grows past the limit with sellable cards, and storage that is over the limit
+-- for another reason (unplace, villain grant, lost pass) recovers on the next pulls.
 function InventoryService.AddPull(
 	profile: Profile,
 	charId: string,
@@ -128,12 +149,11 @@ function InventoryService.AddPull(
 	local key = DataTemplate.stackKey(charId, tier, mutation)
 	data.stacks[key] = (data.stacks[key] or 0) + 1
 
-	if InventoryService.StorageUsed(profile) > InventoryService.StorageMax(profile) then
-		local soldKey, coins = sellLowestFresh(profile)
-		if soldKey == key and (data.stacks[key] or 0) == 0 then
-			return "sold", coins
-		end
-		return "stacked", coins
+	local over = InventoryService.StorageUsed(profile) - InventoryService.StorageMax(profile)
+	if over > 0 then
+		local coins, soldKeys = sellLowestFresh(profile, math.min(over, MAX_SALES_PER_PULL))
+		-- Copies in a stack are identical: selling one from the pull's own stack is selling the pull.
+		return if soldKeys[key] then "sold" else "stacked", coins
 	end
 	return "stacked", 0
 end

@@ -176,4 +176,37 @@ function RollMath.rollInterval(base: number, reduction: number, speedMult: numbe
 	return math.max(floor, base - reduction) / speedMult
 end
 
+-- The roll clock: ONE budget of banked seconds per player that both auto-roll and the manual Roll button spend,
+-- so auto, manual or both together never exceed one roll per interval (each roll x the rollsPerTick perk).
+-- bankRollTime adds dt and caps the bank at `capIntervals` intervals (a lag spike cannot burst many rolls).
+function RollMath.bankRollTime(bank: number, dt: number, interval: number, capIntervals: number): number
+	if bank ~= bank then
+		bank = 0
+	end
+	return math.min(bank + math.max(0, dt), interval * capIntervals)
+end
+
+-- Auto-roll: takes every full interval from the bank. Returns how many rolls are due and the bank left.
+function RollMath.takeAutoRolls(bank: number, interval: number): (number, number)
+	if not (interval > 0) then
+		return 0, bank
+	end
+	local count = 0
+	while bank >= interval do
+		bank -= interval
+		count += 1
+	end
+	return count, bank
+end
+
+-- Manual roll: allowed once the bank holds (1 - slack) of an interval; it costs a full interval, so the bank can
+-- dip to -slack x interval. That debt is paid back before the next roll, so the slack (network jitter on a tap
+-- timed to the client's countdown) never adds throughput. Returns whether the roll happens and the bank left.
+function RollMath.takeManualRoll(bank: number, interval: number, slack: number): (boolean, number)
+	if not (interval > 0) or bank < interval * (1 - slack) then
+		return false, bank
+	end
+	return true, bank - interval
+end
+
 return RollMath

@@ -136,6 +136,9 @@ Asserts at require time that every tier rarity has >= 1 character.
 
 ```lua
 InventoryService.AddPull(profile, charId, tier, mutation): ("stacked" | "sold", coins)  -- caller pays the coins
+                                                         -- over the storage limit: sells the cheapest sellable fresh
+                                                         -- cards (<= 50 per pull) until back under; "sold" if one
+                                                         -- came from the pull's own stack
 InventoryService.Sell(profile, request): (coins?, soldCountOrReason)   -- SellCards; all or nothing
 InventoryService.StorageUsed(profile) / StorageMax(profile): number    -- 100 + 25 x Character Storage + pass
 InventoryService.PublishStorage(profile)                 -- StorageUsed / StorageMax Player attributes
@@ -228,6 +231,8 @@ LuckService.Start()                          -- refresh on DataService.Loaded, W
 LuckService.sources(player, tierId: string?): { LuckSource }   -- default: selected tier; {} if not loaded
 LuckService.luck(player, tierId: string?): number              -- composeLuck(sources); 0 if not loaded / unknown tier
 LuckService.refresh(player)                  -- recompute and republish Luck / LuckBreakdown if changed
+LuckService.rollLuck(player): number         -- the PUBLISHED Luck (every roll uses it: rolled odds = shown odds;
+                                             -- a boost counts until the refresh at its expiry removes it)
 LuckService.selectedTier(profile): Tiers.Tier   -- selected tier if valid and unlocked, else Coal (the roll tier)
 LuckService.SOURCE                           -- { TIER = "tier", REBIRTH = "rebirth", SKILL = "skill",
                                              --   WEATHER = "weather", BOOST = "luckBoost" }
@@ -248,12 +253,13 @@ RollService.Start()
 RollService.ComputeLuck(player, tierId: string?): number   -- alias of LuckService.luck (kept for old callers)
 RollService.Interval(player, profile): number              -- auto-roll interval, a PLAYER stat:
                                                            -- max(1.0, 3.0 - 0.1 x RollSpeed level) / pass rollSpeedMult
-RollService.RollOnce(player, tierId): RollResult?
+RollService.RollOnce(player): RollResult?   -- one roll of the SELECTED tier at rollLuck; no roll clock, no replicate
 RollService.GrantPaidRolls(player, n): { RollResult }
 export type RollResult = { id: string, name: string, tier: string, rarity: string, rank: number, mutation: string,
                            kept: boolean, sold: boolean, coins: number }
--- Remote "RollOnce" (manual Roll button): one roll (x Double Roll) of the selected tier, at most once per
--- RollService.Interval (5% slack), with auto-roll on or off.
+-- Remote "RollOnce" (manual Roll button): one roll (x Double Roll) of the selected tier, paid from the SAME roll
+-- clock as auto-roll (RollMath.bankRollTime / takeAutoRolls / takeManualRoll): auto, manual or both together make
+-- at most one roll per RollService.Interval. 5% slack on a tap, paid back before the next roll.
 ```
 
 ### PurchaseService

@@ -12,6 +12,10 @@
 --
 -- Recomputed only when a source changes (refresh): profile loaded, tier selected/bought, rebirth, weather change,
 -- pass ownership change, luck boost bought or expired. Not every frame.
+--
+-- Rolls use rollLuck = the last PUBLISHED `Luck`, never a fresh computation, so the rolled odds always equal the
+-- shown odds. A timed boost therefore counts until the refresh that removes it runs (its expiry timer fires just
+-- after `expires`), and a source that changes counts from the refresh that publishes it.
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -124,6 +128,15 @@ function LuckService.luck(player: Player, tierId: string?): number
 		return 0
 	end
 	return RollMath.composeLuck(sources)
+end
+
+-- Luck of the next roll of the SELECTED tier: exactly the published `Luck` attribute (refreshing first if nothing
+-- was published yet). 0 if the player is not loaded. Every roll path uses this, free or paid.
+function LuckService.rollLuck(player: Player): number
+	if publishedLuck[player] == nil then
+		LuckService.refresh(player)
+	end
+	return publishedLuck[player] or 0
 end
 
 -- Re-run refresh when the luck boost runs out, so `Luck` drops on time without polling.
