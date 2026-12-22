@@ -16,10 +16,52 @@ They land in `ServerScriptService.DevTests`. `default.project.json` (what gets p
 | `DevCommands.server.luau` | Studio-only `_G.Dev` helpers: `setWeather`, `giveMoney`, `forceSaveFail`, `saveNow`, `receipts`, `setTestProduct`, `luck`. It does nothing outside Studio. |
 | `TestOverrides.luau` | Test-only config: the one test developer product id from the **test** experience (check 7). Never put it in `Config/Monetization.luau`. |
 | `RollDistribution.server.luau` | 100,000 Coal rolls at luck 1, compared with the Coal base weights. |
+| `Smoke.luau` | One-command smoke test of the core game (`/smoke`, `_G.Dev.smoke()`), see below. |
 
 Chat dev commands (Studio only, any Play mode): `/money 1e6`, `/weather Aurora`, `/weather clear`, `/tier Gold`
-(unlocks up to Gold and selects it), `/slots 5` (plot slot override), `/resetdata` (fresh save, receipts kept).
+(unlocks up to Gold and selects it), `/slots 5` (plot slot override), `/resetdata` (fresh save, receipts kept),
+`/smoke` (the smoke test below).
 `Config/Playtest.luau` (`incomeMultiplier`, `startSlots`) only applies in Studio or the test place.
+
+## 0. Smoke test (one command, about a minute)
+
+1. `rojo serve dev.project.json`, connect, press **Play** (solo is fine). Wait for `[Dev] Studio dev commands ready`.
+2. Type `/smoke` in chat (or `_G.Dev.smoke()` in the server command bar).
+3. Don't move or press keys until it finishes: check 7 moves your character onto the tower 1 pad for a real
+   ~10 s fight and puts it back.
+4. Read the Output: one `PASS <name>` or `FAIL <name>: <detail>` line per check, then the last line
+   `SMOKE: N passed, M failed`. Pass = `0 failed`.
+
+It backs up your save first, runs every check on a fresh save, then puts your save back and saves it
+(`[Smoke] save restored and saved`). If you stop Play or leave mid-run, the backup is put back before the leave save.
+Weather active at the start is put back with its time left. The `[Dev] reset data` and `[Dev] ... tier` lines and
+the toasts during the run are the checks at work.
+
+The checks call the real server code: the services' public functions, and (through `Remotes._handlers`, filled only
+in Studio) the exact functions the client remotes `BuyTier`, `Rebirth`, `BuySkill`, `SellCards`, `RerollGrade` and
+`SetBattleTeam` reach, rate limits and validation included.
+
+| Check | Passes when |
+| --- | --- |
+| fresh data shape | schema 3, money 0, rebirths 0, 3 of 12 slots open (SlotCount and the plot's stands), storage 0 / 100 |
+| 200 Gold rolls | after `Dev.tier("Gold")`, every `RollService.RollOnce` card is Gold or lower, Gold is the most common, no always-kept card (top rank, DOOMED, mutated at rank >= 2) was sold |
+| BuyTier | Bronze refused at price - 1 (money unchanged); at price + 7 it unlocks, auto-selects and leaves 7 |
+| BuySkill LuckPower | level 1, money 0, `Luck` = before x (1 + adds + 0.05) / (1 + adds) |
+| BuySkill Character Storage | `StorageMax` +25; at max level refused, money unchanged |
+| Rebirth | refused at cost - 1; at cost: money 0, rebirths 1, slot 4 open (stand unlocked, a card can go there), base income x1.1, `Luck` +2% (additive); refused at 15 |
+| weather | manual Aurora is active and raises `Luck` by its +25%; clear removes it and `Luck` is back; today's schedule has 12 normal + 2 Doomsday windows |
+| battle (BattleMath) | the tower 1 benchmark team beats S1 |
+| battle (live) | 4 benchmark cards (Bronze Epic) + typical skills, character on the tower 1 pad: `BattleService` clears S1 within 45 s and money does not move (`CLEAR_PAY_SHARE` 0) |
+| villain grant | first copy adds the card, second copy raises stars |
+| villain not sellable | `SellCards` refuses the villain card |
+| villain reroll | `RerollGrade` refuses the villain card and spends no reroll |
+| SetBattleTeam | an owned hero card is accepted; a non-owned uid and the villain uid leave the team unchanged |
+| SellCards | 3 + 2 Coal cards pay exactly `CardValue.sellPrice` x count, the cards leave the stacks |
+| leaderstats | `Money` shows `MoneyFormat.abbreviate(money)` and `Rebirths` matches the save |
+
+A `weather changed during the check: run /smoke again` failure means a scheduled weather started mid-check; rerun.
+Not covered (still manual): rejoin persistence (check 4), server hop (5), shutdown saves (6), purchases (7), the
+client UI itself (screens, reveal, odds panel text) and boss drops at their real chances.
 
 ## Before you start
 

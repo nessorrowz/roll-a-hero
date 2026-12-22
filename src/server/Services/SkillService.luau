@@ -114,6 +114,7 @@ end
 
 function SkillService.Start()
 	Remotes.event("BuySkill").OnServerEvent:Connect(onBuySkill)
+	Remotes.expose("BuySkill", onBuySkill)
 	-- The save can load after the first spawn: apply again once it is in.
 	DataService.Loaded:Connect(function(player)
 		applyWalkspeed(player)

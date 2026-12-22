@@ -362,6 +362,9 @@ function EconomyService.Start()
 	Remotes.event("PlaceCard").OnServerEvent:Connect(onPlaceCard)
 	Remotes.event("UnplaceCard").OnServerEvent:Connect(onUnplaceCard)
 	Remotes.event("SetSetting").OnServerEvent:Connect(onSetSetting)
+	Remotes.expose("SellCards", onSellCards)
+	Remotes.expose("BuyTier", onBuyTier)
+	Remotes.expose("Rebirth", onRebirth)
 
 	Players.PlayerRemoving:Connect(function(player)
 		moneyCarry[player] = nil
