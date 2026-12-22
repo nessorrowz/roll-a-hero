@@ -141,7 +141,6 @@ function Popup.toast(text: string)
 		list.Name = "List"
 		list.BackgroundTransparency = 1
 		list.AnchorPoint = Vector2.new(0.5, 0)
-		list.Position = UDim2.new(0.5, 0, 0, Theme.sizes.hudTopHeight + Theme.sizes.padding)
 		list.Size = UDim2.fromScale(0.9, 0)
 		list.AutomaticSize = Enum.AutomaticSize.Y
 		local fit = Instance.new("UISizeConstraint")
@@ -155,7 +154,22 @@ function Popup.toast(text: string)
 		toastList = list
 	end
 	local list = toastList :: Frame
+	-- Under the top bar and the weather chip, so a toast never hides money or the weather countdown.
+	list.Position = UDim2.new(0.5, 0, 0, Components.hudTopClearance(Components.currentScale(), true))
 	toastCount += 1
+	-- At most Theme.sizes.toastMax at once: the oldest goes first (a burst of Notify messages can't fill the screen).
+	local shown: { TextLabel } = {}
+	for _, child in list:GetChildren() do
+		if child:IsA("TextLabel") then
+			table.insert(shown, child)
+		end
+	end
+	table.sort(shown, function(a, b)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+	for i = 1, #shown - Theme.sizes.toastMax + 1 do
+		shown[i]:Destroy()
+	end
 	local label = Components.label("Toast", text, "body", toastCount, list)
 	label.BackgroundColor3 = Theme.colors.panel
 	label.BackgroundTransparency = 0.1

@@ -42,7 +42,21 @@ function Rebirth.info(): RebirthMath.Next
 	return RebirthMath.next(Rebirths, if type(rebirths) == "number" then rebirths else 0, State.money())
 end
 
-local function progressBar(fraction: number, order: number, parent: Instance)
+-- Content built once in build(); render only updates texts, the bar and visibility (money changes every second).
+type View = {
+	count: TextLabel,
+	now: TextLabel,
+	max: TextLabel,
+	cost: TextLabel,
+	track: Frame,
+	fill: Frame,
+	gainsTitle: TextLabel,
+	gains: { TextLabel }, -- grows on demand
+	warning: TextLabel,
+}
+local view: View? = nil
+
+local function progressBar(order: number, parent: Instance): (Frame, Frame)
 	local track = Instance.new("Frame")
 	track.Name = "Progress"
 	track.LayoutOrder = order
@@ -53,11 +67,37 @@ local function progressBar(fraction: number, order: number, parent: Instance)
 	track.Parent = parent
 	local fill = Instance.new("Frame")
 	fill.Name = "Fill"
-	fill.Size = UDim2.fromScale(fraction, 1)
-	fill.BackgroundColor3 = if fraction >= 1 then Theme.colors.good else Theme.colors.accent
+	fill.Size = UDim2.fromScale(0, 1)
+	fill.BackgroundColor3 = Theme.colors.accent
 	fill.BorderSizePixel = 0
 	Components.corner(fill, UDim.new(1, 0))
 	fill.Parent = track
+	return track, fill
+end
+
+local function buildView(content: Instance): View
+	local count = Components.label("Count", "", "heading", 1, content)
+	local now = Components.label("Now", "", "body", 2, content)
+	local max = Components.label("Max", "Max rebirth reached. Nothing more to unlock here.", "heading", 3, content)
+	max.TextColor3 = Theme.colors.accent
+	local cost = Components.label("Cost", "", "body", 3, content)
+	local track, fill = progressBar(4, content)
+	local gainsTitle = Components.label("GainsTitle", "You gain:", "heading", 5, content)
+	gainsTitle.TextColor3 = Theme.colors.good
+	local warning =
+		Components.label("Warning", "Rebirthing resets your money to 0. Tiers and cards stay.", "small", 100, content)
+	warning.TextColor3 = Theme.colors.notice
+	return {
+		count = count,
+		now = now,
+		max = max,
+		cost = cost,
+		track = track,
+		fill = fill,
+		gainsTitle = gainsTitle,
+		gains = {},
+		warning = warning,
+	}
 end
 
 local function confirm(info: RebirthMath.Next)
@@ -79,30 +119,41 @@ local function render()
 	renderQueued = false
 	local m = modal
 	local button = actionButton
-	if not m or not button or not isOpen then
+	local v = view
+	if not m or not button or not v or not isOpen then
 		return
 	end
 	local info = Rebirth.info()
-	Components.clear(m.content)
 
-	Components.label("Count", string.format("Rebirths: %d / %d", info.rebirths, Rebirths.MAX), "heading", 1, m.content)
-	Components.label(
-		"Now",
-		string.format(
-			"Now: money %s, luck %s",
-			RebirthMath.formatMultiplier(info.moneyFrom),
-			RebirthMath.formatPercent(info.luckFrom)
-		),
-		"body",
-		2,
-		m.content
+	v.count.Text = string.format("Rebirths: %d / %d", info.rebirths, Rebirths.MAX)
+	v.now.Text = string.format(
+		"Now: money %s, luck %s",
+		RebirthMath.formatMultiplier(info.moneyFrom),
+		RebirthMath.formatPercent(info.luckFrom)
 	)
 
 	local cost = info.cost
-	if info.isMax or not cost then
-		local done =
-			Components.label("Max", "Max rebirth reached. Nothing more to unlock here.", "heading", 3, m.content)
-		done.TextColor3 = Theme.colors.accent
+	local maxed = info.isMax or not cost
+	v.max.Visible = maxed
+	for _, label in { v.cost, v.gainsTitle, v.warning } do
+		label.Visible = not maxed
+	end
+	v.track.Visible = not maxed
+	local lines: { string } = if maxed then {} else RebirthMath.gainLines(info)
+	for i, line in lines do
+		local label = v.gains[i]
+		if not label then
+			label = Components.label("Gain" .. i, "", "body", 5 + i, m.content)
+			v.gains[i] = label
+		end
+		label.Text = "  " .. line
+		label.Visible = true
+	end
+	for i = #lines + 1, #v.gains do
+		v.gains[i].Visible = false
+	end
+
+	if maxed or not cost then
 		button.Text = "Max"
 		button.BackgroundColor3 = Theme.colors.locked
 		button.AutoButtonColor = false
@@ -110,22 +161,9 @@ local function render()
 		return
 	end
 
-	Components.label(
-		"Cost",
-		string.format("Cost: %s coins (you have %s)", Components.money(cost), Components.money(State.money())),
-		"body",
-		3,
-		m.content
-	)
-	progressBar(info.progress, 4, m.content)
-	local gains = Components.label("GainsTitle", "You gain:", "heading", 5, m.content)
-	gains.TextColor3 = Theme.colors.good
-	for i, line in RebirthMath.gainLines(info) do
-		Components.label("Gain" .. i, "  " .. line, "body", 5 + i, m.content)
-	end
-	local warning =
-		Components.label("Warning", "Rebirthing resets your money to 0. Tiers and cards stay.", "small", 20, m.content)
-	warning.TextColor3 = Theme.colors.notice
+	v.cost.Text = string.format("Cost: %s coins (you have %s)", Components.money(cost), Components.money(State.money()))
+	v.fill.Size = UDim2.fromScale(math.clamp(info.progress, 0, 1), 1)
+	v.fill.BackgroundColor3 = if info.progress >= 1 then Theme.colors.good else Theme.colors.accent
 
 	button.Active = info.canAfford
 	button.AutoButtonColor = info.canAfford
@@ -161,6 +199,7 @@ local function build()
 	end)
 	modal = m
 	actionButton = button
+	view = buildView(m.content)
 	State.Changed:Connect(function(keys)
 		if keys.money or keys.rebirths then
 			queueRender()

@@ -100,6 +100,42 @@ function Components.button(name: string, text: string, color: Color3, size: UDim
 	return button
 end
 
+-- Shrinks text to fit a fixed-size label or button (TextScaled), between `minSize` and `maxSize` px.
+function Components.fitText(target: GuiObject, maxSize: number, minSize: number?)
+	(target :: any).TextScaled = true
+	local cap = target:FindFirstChildOfClass("UITextSizeConstraint") or Instance.new("UITextSizeConstraint")
+	cap.MaxTextSize = maxSize
+	cap.MinTextSize = minSize or 9
+	cap.Parent = target
+end
+
+-- The UIScale bindScale applies right now (Theme.scale for the current viewport; 1 before a camera exists).
+function Components.currentScale(): number
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return 1
+	end
+	local viewport = camera.ViewportSize
+	local short = math.min(viewport.X, viewport.Y)
+	return math.clamp(short / Theme.scale.referenceShortSide, Theme.scale.minScale, Theme.scale.maxScale)
+end
+
+-- Px from the top of a DeviceSafeInsets ScreenGui to the first free row under the HUD top bar, and (with
+-- `belowChip`) under the weather chip too. Screens that sit beside the HUD start here so they never cover it.
+function Components.hudTopClearance(scale: number, belowChip: boolean): number
+	local gap = Theme.sizes.gap
+	local y = gap + Theme.sizes.hudTopHeight * scale + gap
+	if belowChip then
+		y += Theme.sizes.weatherChip.Y.Offset * scale + gap
+	end
+	return y
+end
+
+-- Px from the bottom of a DeviceSafeInsets ScreenGui to the first free row above the HUD bottom bar.
+function Components.hudBottomClearance(scale: number): number
+	return Theme.sizes.gap + Theme.sizes.hudBottomHeight * scale + Theme.sizes.gap
+end
+
 -- UIScale under `target`, kept at Theme.scale for the current viewport. `onScale(scale)` runs on every change so
 -- scale-sized frames can divide by it and still fit the screen. Returns a disconnect function.
 function Components.bindScale(target: GuiObject, onScale: ((number) -> ())?): () -> ()
@@ -108,13 +144,10 @@ function Components.bindScale(target: GuiObject, onScale: ((number) -> ())?): ()
 	local cameraConn: RBXScriptConnection? = nil
 
 	local function update()
-		local camera = Workspace.CurrentCamera
-		if not camera then
+		if not Workspace.CurrentCamera then
 			return
 		end
-		local viewport = camera.ViewportSize
-		local short = math.min(viewport.X, viewport.Y)
-		local scale = math.clamp(short / Theme.scale.referenceShortSide, Theme.scale.minScale, Theme.scale.maxScale)
+		local scale = Components.currentScale()
 		uiScale.Scale = scale
 		if onScale then
 			onScale(scale)

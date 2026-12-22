@@ -22,6 +22,7 @@ local Upgrades = {}
 local BUY_WIDTH = 130
 
 local modal: Components.Modal? = nil
+local moneyLabel: TextLabel? = nil
 local isOpen = false
 local renderQueued = false
 
@@ -51,7 +52,8 @@ local function row(skill: Skills.Skill, order: number, parent: Instance)
 	local frame = Instance.new("Frame")
 	frame.Name = skill.id
 	frame.LayoutOrder = order
-	frame.Size = UDim2.new(1, 0, 0, Theme.sizes.shopRowHeight)
+	frame.Size = UDim2.new(1, 0, 0, Theme.sizes.shopRowHeight) -- minimum height; grows with wrapped text
+	frame.AutomaticSize = Enum.AutomaticSize.Y
 	frame.BackgroundColor3 = Theme.colors.section
 	frame.BorderSizePixel = 0
 	Components.corner(frame, Theme.sizes.smallCorner)
@@ -61,7 +63,8 @@ local function row(skill: Skills.Skill, order: number, parent: Instance)
 	local info = Instance.new("Frame")
 	info.Name = "Info"
 	info.BackgroundTransparency = 1
-	info.Size = UDim2.new(1, -(BUY_WIDTH + Theme.sizes.gap), 1, 0)
+	info.Size = UDim2.new(1, -(BUY_WIDTH + Theme.sizes.gap), 0, 0)
+	info.AutomaticSize = Enum.AutomaticSize.Y
 	info.Parent = frame
 	Components.list(info, 2)
 	Components.label("Name", string.format("%s  Lv %d/%d", skill.name, level, skill.maxLevel), "heading", 1, info)
@@ -89,6 +92,13 @@ local function row(skill: Skills.Skill, order: number, parent: Instance)
 	end)
 end
 
+local function updateMoney()
+	local label = moneyLabel
+	if label then
+		label.Text = "You have " .. Components.money(State.money()) .. " coins."
+	end
+end
+
 local function render()
 	renderQueued = false
 	local m = modal
@@ -96,7 +106,8 @@ local function render()
 		return
 	end
 	Components.clear(m.content)
-	Components.label("Money", "You have " .. Components.money(State.money()) .. " coins.", "body", 0, m.content)
+	moneyLabel = Components.label("Money", "", "body", 0, m.content)
+	updateMoney()
 	for i, skill in Skills.list do
 		row(skill, i, m.content)
 	end
@@ -122,6 +133,7 @@ function Upgrades.open()
 				lastKey = buyableKey()
 				Upgrades.refresh()
 			elseif keys.money then
+				updateMoney()
 				local key = buyableKey()
 				if key ~= lastKey then
 					lastKey = key
