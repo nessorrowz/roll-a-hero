@@ -269,7 +269,7 @@ function Smoke.run(player: Player, dev: DevApi): (number, number)
 		expect(data.unlockedTiers.Gold == true and data.selectedTier == "Gold", "Dev.tier did not unlock Gold")
 		local counts: { [string]: number } = {}
 		for i = 1, EXPECT.rolls do
-			local result = RollService.RollOnce(player, "Gold")
+			local result = RollService.RollOnce(player) -- selected tier = Gold (Dev.tier above)
 			expect(result ~= nil, "RollOnce returned nil at roll " .. i)
 			local r: RollService.RollResult = result :: any
 			local tier = Tiers.byId[r.tier]
