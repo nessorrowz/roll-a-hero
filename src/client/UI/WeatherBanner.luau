@@ -20,13 +20,14 @@ local player = Players.LocalPlayer
 local WeatherBanner = {}
 
 local BANNER_SECONDS = 4
-local CHIP_SIZE = UDim2.fromOffset(190, 36)
+local CHIP_SIZE = Theme.sizes.weatherChip
 
 local chip: TextLabel? = nil
 local banner: TextLabel? = nil
 local weatherId: string? = nil
 local endsAt: number? = nil
 local bannerToken = 0
+local fadeTween: Tween? = nil
 
 -- Server clock (the server sends os.time() values; the client's own clock may be off).
 local function now(): number
@@ -62,6 +63,11 @@ local function showBanner(weather: Weather.Weather)
 	end
 	bannerToken += 1
 	local token = bannerToken
+	-- A fade still running from the previous banner would hide this one: stop it first.
+	if fadeTween then
+		fadeTween:Cancel()
+		fadeTween = nil
+	end
 	label.Text = string.format(
 		"%s has begun!\n%s luck · %s mutations can roll",
 		weather.name,
@@ -77,11 +83,12 @@ local function showBanner(weather: Weather.Weather)
 		end
 		local tween =
 			TweenService:Create(label, TweenInfo.new(0.6), { TextTransparency = 1, BackgroundTransparency = 1 })
-		tween.Completed:Connect(function()
-			if token == bannerToken then
+		tween.Completed:Connect(function(state)
+			if token == bannerToken and state == Enum.PlaybackState.Completed then
 				label.Visible = false
 			end
 		end)
+		fadeTween = tween
 		tween:Play()
 	end)
 end
@@ -95,7 +102,6 @@ function WeatherBanner.build()
 
 	local chipLabel = Components.label("Chip", "", "heading", 1, gui)
 	chipLabel.AutomaticSize = Enum.AutomaticSize.None
-	chipLabel.Position = UDim2.fromOffset(Theme.sizes.gap, Theme.sizes.hudTopHeight + 2 * Theme.sizes.gap)
 	chipLabel.Size = CHIP_SIZE
 	chipLabel.TextXAlignment = Enum.TextXAlignment.Center
 	chipLabel.TextColor3 = Theme.colors.weather
@@ -106,6 +112,10 @@ function WeatherBanner.build()
 	chipLabel.Visible = false
 	Components.corner(chipLabel, Theme.sizes.smallCorner)
 	Components.padding(chipLabel, 6)
+	-- Grows with the HUD on big screens and stays just under the (scaled) top bar.
+	Components.bindScale(chipLabel, function(scale: number)
+		chipLabel.Position = UDim2.fromOffset(Theme.sizes.gap, Components.hudTopClearance(scale, false))
+	end)
 
 	local bannerLabel = Components.label("Banner", "", "title", 2, gui)
 	bannerLabel.AnchorPoint = Vector2.new(0.5, 0.5)

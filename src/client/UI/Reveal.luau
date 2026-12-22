@@ -2,6 +2,8 @@
 -- Card reveal (2c, ROLL-02). Each RollResults batch: the best card is shown big (placeholder frame in its rarity
 -- colour until ART-02 portraits), the rest go to a small ticker. Tap anywhere on the big card to skip it.
 -- During auto-roll only "big" pulls (rank >= 4 or mutated) take over the screen; ordinary batches only tick.
+-- Both stay between the HUD bars: the big card is sized by the free height (keeping its aspect ratio) and the
+-- ticker shows only as many tiles as fit.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -33,9 +35,14 @@ export type RollResult = {
 
 local BIG_RANK = 4
 
+local TICK_GAP = 4
+
 local gui: ScreenGui? = nil
 local bigCard: TextButton? = nil
+local popScale: UIScale? = nil
+local popTween: Tween? = nil
 local ticker: Frame? = nil
+local tickerFits = Theme.sizes.tickerMax -- tiles that fit the free height right now
 local hideToken = 0
 local tickerOrder = 0
 
@@ -55,6 +62,26 @@ local function textOn(color: Color3): Color3
 	return if luminance > 0.5 then Color3.new(0.08, 0.08, 0.1) else Theme.colors.text
 end
 
+-- Removes the oldest ticker tiles until at most `keep` are left.
+local function trimTicker(keep: number)
+	local list = ticker
+	if not list then
+		return
+	end
+	local tiles = {}
+	for _, child in list:GetChildren() do
+		if child:IsA("TextLabel") then
+			table.insert(tiles, child)
+		end
+	end
+	table.sort(tiles, function(a, b)
+		return a.LayoutOrder < b.LayoutOrder
+	end)
+	for i = 1, #tiles - keep do
+		tiles[i]:Destroy()
+	end
+end
+
 local function build()
 	local screen = Instance.new("ScreenGui")
 	screen.Name = "Reveal"
@@ -62,21 +89,30 @@ local function build()
 	screen.DisplayOrder = Theme.displayOrder.reveal
 	screen.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 
+	-- The holder carries the screen-size UIScale; the card inside has its own "Pop" UIScale for the 0.6 -> 1 pop,
+	-- so a second reveal mid-pop always ends at full size.
+	local holder = Instance.new("Frame")
+	holder.Name = "BigCardHolder"
+	holder.BackgroundTransparency = 1
+	holder.AnchorPoint = Vector2.new(0.5, 0.5)
+	holder.Size = Theme.sizes.revealCard
+	holder.Parent = screen
+
 	local card = Instance.new("TextButton")
 	card.Name = "BigCard"
 	card.Text = ""
 	card.AutoButtonColor = false
 	card.AnchorPoint = Vector2.new(0.5, 0.5)
-	card.Position = UDim2.fromScale(0.5, 0.45)
-	card.Size = Theme.sizes.revealCard
+	card.Position = UDim2.fromScale(0.5, 0.5)
+	card.Size = UDim2.fromScale(1, 1)
 	card.Visible = false
 	card.BorderSizePixel = 0
 	Components.corner(card)
 	Components.stroke(card, Theme.colors.text)
 	Components.padding(card)
-	local ratio = Instance.new("UIAspectRatioConstraint")
-	ratio.AspectRatio = Theme.sizes.revealCard.X.Offset / Theme.sizes.revealCard.Y.Offset
-	ratio.Parent = card
+	local pop = Instance.new("UIScale")
+	pop.Name = "Pop"
+	pop.Parent = card
 	local layout = Components.list(card)
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 	layout.VerticalAlignment = Enum.VerticalAlignment.Center
@@ -87,24 +123,50 @@ local function build()
 	card.Activated:Connect(function()
 		card.Visible = false
 	end)
-	card.Parent = screen
+	card.Parent = holder
 
 	local list = Instance.new("Frame")
 	list.Name = "Ticker"
 	list.BackgroundTransparency = 1
 	list.AnchorPoint = Vector2.new(1, 1)
-	list.Position = UDim2.new(1, -Theme.sizes.gap, 1, -(Theme.sizes.hudBottomHeight + 2 * Theme.sizes.gap))
 	list.Size = UDim2.fromOffset(Theme.sizes.tickerTile.X.Offset, 0)
 	list.AutomaticSize = Enum.AutomaticSize.Y
-	local tickLayout = Components.list(list, 4)
+	local tickLayout = Components.list(list, TICK_GAP)
 	tickLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	list.Parent = screen
+	ticker = list
 
-	Components.bindScale(card)
+	-- Fit both between the HUD bars for the current safe area (landscape phones are only ~360 px tall).
+	local function layoutReveal()
+		local scale = Components.currentScale()
+		local area = screen.AbsoluteSize
+		local top = Components.hudTopClearance(scale, false)
+		local bottom = Components.hudBottomClearance(scale)
+		local room = math.max(0, area.Y - top - bottom)
+
+		local base = Theme.sizes.revealCard
+		local height =
+			math.min(base.Y.Offset * scale, room, (area.X - 2 * Theme.sizes.gap) * base.Y.Offset / base.X.Offset)
+		height = math.max(height, 0)
+		local width = height * base.X.Offset / base.Y.Offset
+		holder.Size = UDim2.fromOffset(width / scale, height / scale)
+		holder.Position = UDim2.fromOffset(area.X / 2, top + room / 2)
+
+		list.Position = UDim2.new(1, -Theme.sizes.gap, 1, -bottom)
+		local tileHeight = Theme.sizes.tickerTile.Y.Offset
+		tickerFits = math.clamp(math.floor((room + TICK_GAP) / (tileHeight + TICK_GAP)), 1, Theme.sizes.tickerMax)
+		trimTicker(tickerFits)
+	end
+	screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutReveal)
+	Components.bindScale(holder, function()
+		layoutReveal()
+	end)
+
 	screen.Parent = player:WaitForChild("PlayerGui")
 	gui = screen
 	bigCard = card
-	ticker = list
+	popScale = pop
+	layoutReveal()
 end
 
 local function setLabel(card: Instance, name: string, text: string, color: Color3)
@@ -132,12 +194,14 @@ local function showBig(r: RollResult)
 		text
 	)
 	card.Visible = true
-	local scale = card:FindFirstChildOfClass("UIScale")
-	if scale then
-		local target = scale.Scale
-		scale.Scale = target * 0.6
-		TweenService:Create(scale, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = target }):Play()
+	local pop = popScale :: UIScale
+	if popTween then
+		popTween:Cancel()
 	end
+	pop.Scale = 0.6
+	local tween = TweenService:Create(pop, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = 1 })
+	popTween = tween
+	tween:Play()
 	hideToken += 1
 	local token = hideToken
 	task.delay(Theme.sizes.revealSeconds, function()
@@ -172,19 +236,7 @@ local function tick(r: RollResult)
 	)
 	Components.corner(tile, Theme.sizes.smallCorner)
 	tile.Parent = list
-	-- Keep only the newest few.
-	local tiles = {}
-	for _, child in list:GetChildren() do
-		if child:IsA("TextLabel") then
-			table.insert(tiles, child)
-		end
-	end
-	table.sort(tiles, function(a, b)
-		return a.LayoutOrder < b.LayoutOrder
-	end)
-	for i = 1, #tiles - Theme.sizes.tickerMax do
-		tiles[i]:Destroy()
-	end
+	trimTicker(tickerFits) -- keep only the newest few that fit
 	task.delay(4, function()
 		tile:Destroy()
 	end)
@@ -206,7 +258,7 @@ function Reveal.show(results: { RollResult }, manual: boolean)
 	end
 	local big = manual or best.rank >= BIG_RANK or best.mutation ~= ""
 	-- A paid pack of 100 would flood the ticker: tick only the newest few.
-	local first = math.max(1, #results - Theme.sizes.tickerMax + 1)
+	local first = math.max(1, #results - tickerFits + 1)
 	for i = first, #results do
 		local r = results[i]
 		if not (big and r == best) then

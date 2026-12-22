@@ -101,6 +101,14 @@ Theme.sizes = {
 	-- battle panel
 	battlePanelWidth = 300,
 	battleBarHeight = 22,
+	battleBarCompact = 18, -- short landscape screens
+	-- weather chip under the top bar (UI/WeatherBanner)
+	weatherChip = UDim2.fromOffset(190, 36),
+	-- below this many px of safe-area height (landscape phones) panels drop their less important lines
+	compactHeight = 450,
+	-- below this many px of width the top bar hides the tier label (Luck and the Roll Shop still show the tier)
+	topBarTierMinWidth = 600,
+	toastMax = 3,
 }
 
 -- UIScale = clamp(viewport short side / referenceShortSide, minScale, maxScale). minScale stays 1 (see header).
@@ -112,6 +120,7 @@ Theme.scale = {
 
 Theme.displayOrder = {
 	hud = 10,
+	battle = 11, -- above the HUD so its panel draws over the plot view, under every screen
 	screen = 30, -- inventory, shop
 	reveal = 40,
 	modal = 50, -- odds panel

@@ -3,13 +3,14 @@
 -- toast. No animation (PRD cut order allows "power vs HP with a progress bar").
 --
 -- Everything comes from the server's "BattleProgress" events (BattleService.Progress). The outcome is fixed when a
--- fight starts, so the bars are drawn every frame from BattleMath.progress, the same function the server uses, on
--- the shared server clock (Workspace:GetServerTimeNow). The client sends nothing about fights; the panel's "Team"
+-- fight starts, so the bars are redrawn 10 times a second from BattleMath.progress, the same function the server
+-- uses, on the shared server clock (Workspace:GetServerTimeNow); the redraw loop stops once every stage is done.
+-- The panel sits on the left under the top bar and the weather chip, never over the bottom bar; on short landscape
+-- screens it drops the status line and the fight clock. The client sends nothing about fights; the panel's "Team"
 -- button opens the battle team picker (UI/BattleTeam, SetBattleTeam).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -92,7 +93,8 @@ local title: TextLabel? = nil
 local status: TextLabel? = nil
 local bars: { [string]: Bar } = {}
 local current: Progress? = nil
-local renderConn: RBXScriptConnection? = nil
+local loopToken = 0 -- bumped to stop the redraw loop
+local REDRAW_SECONDS = 0.1
 
 local function bar(name: string, color: Color3, order: number, parent: Instance): Bar
 	local frame = Instance.new("Frame")
@@ -138,15 +140,16 @@ local function build()
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "Battle"
 	gui.ResetOnSpawn = false
-	gui.DisplayOrder = Theme.displayOrder.hud
+	gui.DisplayOrder = Theme.displayOrder.battle
 	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
 
 	local frame = Instance.new("Frame")
 	frame.Name = "Panel"
-	frame.AnchorPoint = Vector2.new(0, 0.5)
-	frame.Position = UDim2.new(0, Theme.sizes.gap, 0.5, 0)
 	frame.Size = UDim2.fromOffset(Theme.sizes.battlePanelWidth, 0)
 	frame.AutomaticSize = Enum.AutomaticSize.Y
+	frame.ClipsDescendants = true
+	local cap = Instance.new("UISizeConstraint")
+	cap.Parent = frame
 	frame.BackgroundColor3 = Theme.colors.panel
 	frame.BackgroundTransparency = 0.15
 	frame.BorderSizePixel = 0
@@ -157,7 +160,12 @@ local function build()
 	Components.list(frame, 6)
 	frame.Parent = gui
 
-	title = Components.label("Title", "", "heading", 1, frame)
+	local titleLabel = Components.label("Title", "", "heading", 1, frame)
+	titleLabel.AutomaticSize = Enum.AutomaticSize.None
+	titleLabel.Size = UDim2.new(1, 0, 0, Theme.textSize.heading + 2)
+	titleLabel.TextWrapped = false
+	Components.fitText(titleLabel, Theme.textSize.heading, 11)
+	title = titleLabel
 	status = Components.label("Status", "", "small", 2, frame)
 	bars.time = bar("Time", Theme.colors.battleTime, 3, frame)
 	bars.army = bar("Army", Theme.colors.battleEnemy, 4, frame)
@@ -168,10 +176,36 @@ local function build()
 		Components.button("TeamButton", "Team", Theme.colors.button, UDim2.new(1, 0, 0, Theme.sizes.touchTarget), frame)
 	teamButton.LayoutOrder = 7
 	teamButton.Activated:Connect(BattleTeam.open)
+	local teamMin = teamButton:FindFirstChildOfClass("UISizeConstraint")
+	if teamMin then
+		teamMin.MinSize = Vector2.new(44, 44) -- the compact panel's 44 px button (policy floor)
+	end
 
-	Components.bindScale(frame)
+	-- Below the top bar + weather chip, above the bottom bar; short screens (landscape phones) get the compact panel.
+	local function layout()
+		local scale = Components.currentScale()
+		local top = Components.hudTopClearance(scale, true)
+		local room = (gui.AbsoluteSize.Y - top - Components.hudBottomClearance(scale)) / scale
+		local compact = gui.AbsoluteSize.Y < Theme.sizes.compactHeight
+		frame.Position = UDim2.fromOffset(Theme.sizes.gap, top)
+		cap.MaxSize = Vector2.new(math.huge, math.max(room, Theme.sizes.touchTarget))
+		local barHeight = if compact then Theme.sizes.battleBarCompact else Theme.sizes.battleBarHeight
+		for _, b in bars do
+			b.frame.Size = UDim2.new(1, 0, 0, barHeight)
+		end
+		if status then
+			status.Visible = not compact
+		end
+		bars.time.frame.Visible = not compact
+		teamButton.Size = UDim2.new(1, 0, 0, if compact then 44 else Theme.sizes.touchTarget)
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layout)
+	Components.bindScale(frame, function()
+		layout()
+	end)
 	gui.Parent = player:WaitForChild("PlayerGui")
 	panel = frame
+	layout()
 end
 
 local function render()
@@ -203,6 +237,9 @@ local function render()
 	setBar(bars.team, teamLeft, "Your team " .. percent(teamLeft))
 
 	local s = status :: TextLabel
+	if not s.Visible then
+		return
+	end
 	if p.phase == "retry" then
 		s.Text = string.format("Defeated. Retrying in %ds", math.max(0, math.ceil(p.endsAt - now)))
 	elseif p.phase == "done" then
@@ -213,10 +250,19 @@ local function render()
 end
 
 local function stopRender()
-	if renderConn then
-		renderConn:Disconnect()
-		renderConn = nil
-	end
+	loopToken += 1
+end
+
+-- Redraws at 10 Hz while a fight or a retry countdown runs (a "done" panel never changes, so it draws once).
+local function startRender()
+	stopRender()
+	local token = loopToken
+	task.spawn(function()
+		while token == loopToken do
+			render()
+			task.wait(REDRAW_SECONDS)
+		end
+	end)
 end
 
 local function onProgress(payload: unknown)
@@ -253,9 +299,11 @@ local function onProgress(payload: unknown)
 	frame.Visible = true
 	local t = title :: TextLabel
 	t.Text = string.format("Villain stage %d · %s (%d/%d)", p.tower, p.stageId, p.stage, p.stageCount)
-	render()
-	if not renderConn then
-		renderConn = RunService.RenderStepped:Connect(render)
+	if p.phase == "fight" or p.phase == "retry" then
+		startRender()
+	else
+		stopRender()
+		render()
 	end
 end
 

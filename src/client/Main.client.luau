@@ -2,7 +2,7 @@
 -- Client entry point. Builds the Sprint 1 screens (UI/*) and forwards server events to them. Everything shown
 -- comes from the server (DataSync -> State, Player attributes, remotes); the client only sends requests.
 --
--- Screens: Hud (money, luck, tier, storage, auto-roll, Roll, Odds, Cards, Shop, Upgrades, Rebirth), Reveal,
+-- Screens: Hud (money, luck, tier, storage, auto-roll, Roll, Cards, Shop, Upgrades, Rebirth), Reveal,
 -- Inventory, Shop, Upgrades, Rebirth, OddsPanel, Popup (offline earnings, confirms, toasts), PlotClient (own plot
 -- taps, floating +money), Battle (villain-stage fight bars, "Team" button), BattleTeam (team picker).
 --

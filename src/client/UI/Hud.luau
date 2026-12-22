@@ -1,6 +1,8 @@
 --!strict
 -- Roll HUD (2b, ROLL-04). Top bar: money, luck (tap: odds panel with the luck breakdown), selected tier, storage.
--- Bottom bar: auto-roll toggle, manual roll, Odds, Cards (inventory), Shop, Upgrades, Rebirth (money-vs-cost bar).
+-- Bottom bar: auto-roll toggle, manual roll, Cards (inventory), Shop, Upgrades, Rebirth (money-vs-cost bar).
+-- Both bars share their width by weight so they fit a 360 px portrait phone; the top bar drops the tier label when
+-- narrow (the Luck button's odds panel and the Roll Shop still name the tier).
 -- Everything shown comes from State (DataSync) and Player attributes; buttons only send requests.
 
 local Players = game:GetService("Players")
@@ -22,6 +24,8 @@ local player = Players.LocalPlayer
 local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 
 local Hud = {}
+
+local BOTTOM_GAP = 4 -- gap between bottom-bar buttons and at its ends (6 buttons >= 48 px at 360 px wide)
 
 export type Actions = {
 	openCards: () -> (),
@@ -57,13 +61,29 @@ local function bar(name: string, height: number, top: boolean, parent: Instance)
 	return frame
 end
 
-local function fixedLabel(name: string, text: string, width: number, order: number, parent: Instance): TextLabel
+local function fixedLabel(name: string, text: string, order: number, parent: Instance): TextLabel
 	local label = Components.label(name, text, "heading", order, parent)
 	label.AutomaticSize = Enum.AutomaticSize.None
-	label.Size = UDim2.new(0, width, 1, 0)
-	label.TextScaled = true
 	label.TextWrapped = false
+	label.TextXAlignment = Enum.TextXAlignment.Center
+	Components.fitText(label, Theme.textSize.title, 10)
 	return label
+end
+
+-- Shares a bar's width between its visible items by weight: item i gets weight_i / total of the width minus its
+-- part of the gaps. Hidden items take no space (UIListLayout skips them).
+local function shareWidth(items: { { object: GuiObject, weight: number } }, gap: number)
+	local visible = {}
+	local total = 0
+	for _, item in items do
+		if item.object.Visible then
+			table.insert(visible, item)
+			total += item.weight
+		end
+	end
+	for _, item in visible do
+		item.object.Size = UDim2.new(item.weight / total, -gap * (#visible - 1) / #visible, 1, 0)
+	end
 end
 
 local function luckValue(): number
@@ -84,8 +104,8 @@ function Hud.build(actions: Actions)
 	gui.Name = "Hud"
 	gui.ResetOnSpawn = false
 	gui.DisplayOrder = Theme.displayOrder.hud
+	-- Same insets as every other ScreenGui (setting IgnoreGuiInset here would flip this one to CoreUISafeInsets).
 	gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
-	gui.IgnoreGuiInset = false
 
 	-- top bar --------------------------------------------------------------------------------------------------------
 	local top = bar("Top", Theme.sizes.hudTopHeight, true, gui)
@@ -93,11 +113,13 @@ function Hud.build(actions: Actions)
 	fit.MaxSize = Vector2.new(760, math.huge)
 	fit.Parent = top
 
-	local money = fixedLabel("Money", "0", 150, 1, top)
+	local money = fixedLabel("Money", "0", 1, top)
 	money.TextColor3 = Theme.colors.money
 
-	local luck = Components.button("Luck", "Luck x1", Theme.colors.tile, UDim2.new(0, 130, 1, 0), top)
+	local luck = Components.button("Luck", "Luck x1", Theme.colors.tile, UDim2.new(), top)
 	luck.LayoutOrder = 2
+	Components.fitText(luck, Theme.textSize.button)
+	-- Opens the odds panel for the selected tier (there is no separate Odds button: this is the one).
 	luck.Activated:Connect(function()
 		local tierId = State.selectedTier().id
 		if OddsPanel.openTier() == tierId then
@@ -107,13 +129,12 @@ function Hud.build(actions: Actions)
 		end
 	end)
 
-	local tier = fixedLabel("Tier", "Coal", 110, 3, top)
+	local tier = fixedLabel("Tier", "Coal", 3, top)
 
 	local storage = Instance.new("Frame")
 	storage.Name = "Storage"
 	storage.LayoutOrder = 4
 	storage.BackgroundTransparency = 1
-	storage.Size = UDim2.new(0, 160, 1, 0)
 	storage.Parent = top
 	local storageText = Components.label("Text", "Cards 0/100", "small", 1, storage)
 	storageText.AutomaticSize = Enum.AutomaticSize.None
@@ -121,7 +142,8 @@ function Hud.build(actions: Actions)
 	storageText.TextXAlignment = Enum.TextXAlignment.Center
 	storageText.TextColor3 = Theme.colors.text
 	storageText.Font = Theme.fonts.heading
-	storageText.TextScaled = true
+	storageText.TextWrapped = false
+	Components.fitText(storageText, Theme.textSize.body)
 	local track = Instance.new("Frame")
 	track.Name = "Track"
 	track.AnchorPoint = Vector2.new(0, 1)
@@ -140,10 +162,26 @@ function Hud.build(actions: Actions)
 	fill.Parent = track
 
 	-- Robux store (MON-01/02), top right so the bottom bar keeps room for gameplay buttons.
-	local store = Components.button("Store", "Store", Theme.colors.accent, UDim2.new(0, 96, 1, 0), top)
+	local store = Components.button("Store", "Store", Theme.colors.accent, UDim2.new(), top)
 	store.LayoutOrder = 5
 	store.TextColor3 = Theme.colors.backdrop
+	Components.fitText(store, Theme.textSize.button)
 	store.Activated:Connect(actions.openStore)
+
+	-- Money and Store always stay on screen: at 360 px wide the four items get ~85 / 74 / 91 / 54 px.
+	local topItems = {
+		{ object = money :: GuiObject, weight = 150 },
+		{ object = luck :: GuiObject, weight = 130 },
+		{ object = tier :: GuiObject, weight = 110 },
+		{ object = storage :: GuiObject, weight = 160 },
+		{ object = store :: GuiObject, weight = 96 },
+	}
+	local function layoutTop()
+		local scale = Components.currentScale()
+		tier.Visible = gui.AbsoluteSize.X / scale >= Theme.sizes.topBarTierMinWidth
+		shareWidth(topItems, Theme.sizes.gap)
+	end
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutTop)
 
 	-- bottom bar -----------------------------------------------------------------------------------------------------
 	local bottom = bar("Bottom", Theme.sizes.hudBottomHeight, false, gui)
@@ -151,6 +189,11 @@ function Hud.build(actions: Actions)
 	fitBottom.MaxSize = Vector2.new(900, math.huge)
 	fitBottom.Parent = bottom
 	local w = Theme.sizes.hudButtonWidth
+	local bottomLayout = bottom:FindFirstChildOfClass("UIListLayout") :: UIListLayout
+	bottomLayout.Padding = UDim.new(0, BOTTOM_GAP)
+	local bottomPad = bottom:FindFirstChildOfClass("UIPadding") :: UIPadding
+	bottomPad.PaddingLeft = UDim.new(0, BOTTOM_GAP)
+	bottomPad.PaddingRight = UDim.new(0, BOTTOM_GAP)
 
 	local auto = Components.button("AutoRoll", "Auto: Off", Theme.colors.off, UDim2.new(0, w + 16, 1, 0), bottom)
 	auto.LayoutOrder = 1
@@ -174,32 +217,21 @@ function Hud.build(actions: Actions)
 		end)
 	end)
 
-	local odds = Components.button("Odds", "Odds", Theme.colors.tile, UDim2.new(0, w, 1, 0), bottom)
-	odds.LayoutOrder = 3
-	odds.Activated:Connect(function()
-		local tierId = State.selectedTier().id
-		if OddsPanel.openTier() == tierId then
-			OddsPanel.close()
-		else
-			OddsPanel.open(tierId)
-		end
-	end)
-
 	local cards = Components.button("Cards", "Cards", Theme.colors.tile, UDim2.new(0, w, 1, 0), bottom)
-	cards.LayoutOrder = 4
+	cards.LayoutOrder = 3
 	cards.Activated:Connect(actions.openCards)
 
 	local shop = Components.button("Shop", "Shop", Theme.colors.accent, UDim2.new(0, w, 1, 0), bottom)
-	shop.LayoutOrder = 5
+	shop.LayoutOrder = 4
 	shop.TextColor3 = Theme.colors.backdrop
 	shop.Activated:Connect(actions.openShop)
 
 	local upgrades = Components.button("Upgrades", "Upgrades", Theme.colors.tile, UDim2.new(0, w, 1, 0), bottom)
-	upgrades.LayoutOrder = 6
+	upgrades.LayoutOrder = 5
 	upgrades.Activated:Connect(actions.openUpgrades)
 	-- Rebirth button; the thin bar along its bottom is money vs the next rebirth cost (PROG-03).
 	local rebirth = Components.button("Rebirth", "Rebirth", Theme.colors.tile, UDim2.new(0, w + 16, 1, 0), bottom)
-	rebirth.LayoutOrder = 7
+	rebirth.LayoutOrder = 6
 	rebirth.Activated:Connect(actions.openRebirth)
 	local rebirthTrack = Instance.new("Frame")
 	rebirthTrack.Name = "Progress"
@@ -219,28 +251,22 @@ function Hud.build(actions: Actions)
 	Components.corner(rebirthFill, UDim.new(1, 0))
 	rebirthFill.Parent = rebirthTrack
 
-	-- Seven buttons do not fit a portrait phone at fixed widths: share the bar by weight instead (wide buttons
-	-- count 1.2), and let labels shrink below their normal size when a button gets narrow.
-	local buttons: { GuiButton } = {}
-	local totalWeight = 0
+	-- Six buttons do not fit a portrait phone at fixed widths: share the bar by weight instead (wide buttons count
+	-- 1.2), and let labels shrink when a button gets narrow. At 360 px wide every button is >= 48 px (4 px gaps and
+	-- 4 px side padding); the touch-size floor is lowered to 44 px here so rounding never pushes the row off screen.
+	local gap = BOTTOM_GAP
+	local bottomItems: { { object: GuiObject, weight: number } } = {}
 	for _, child in bottom:GetChildren() do
-		if child:IsA("GuiButton") then
-			table.insert(buttons, child)
-			totalWeight += child.Size.X.Offset / w
+		if child:IsA("TextButton") then
+			table.insert(bottomItems, { object = child :: GuiObject, weight = child.Size.X.Offset / w })
+			Components.fitText(child, Theme.textSize.button)
+			local min = child:FindFirstChildOfClass("UISizeConstraint")
+			if min then
+				min.MinSize = Vector2.new(44, 44)
+			end
 		end
 	end
-	local gap = Theme.sizes.gap
-	for _, button in buttons do
-		local share = (button.Size.X.Offset / w) / totalWeight
-		button.Size = UDim2.new(share, -gap * (#buttons - 1) / #buttons, 1, 0)
-		if button:IsA("TextButton") then
-			button.TextScaled = true
-			local cap = Instance.new("UITextSizeConstraint")
-			cap.MaxTextSize = Theme.textSize.button
-			cap.MinTextSize = 9
-			cap.Parent = button
-		end
-	end
+	shareWidth(bottomItems, gap)
 
 	-- live values ----------------------------------------------------------------------------------------------------
 	State.watch({ "money" }, function()
@@ -288,8 +314,16 @@ function Hud.build(actions: Actions)
 	player:GetAttributeChangedSignal("StorageMax"):Connect(updateStorage)
 	updateStorage()
 
-	Components.bindScale(top)
-	Components.bindScale(bottom)
+	-- UIScale grows the bars on big screens: divide their width by it so they still fit.
+	local function fitBar(frame: Frame)
+		Components.bindScale(frame, function(scale: number)
+			frame.Size = UDim2.new(1 / scale, -2 * Theme.sizes.gap / scale, 0, frame.Size.Y.Offset)
+			layoutTop()
+		end)
+	end
+	fitBar(top)
+	fitBar(bottom)
+	layoutTop()
 	gui.Parent = player:WaitForChild("PlayerGui")
 end
 

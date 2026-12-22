@@ -20,7 +20,11 @@ local Remotes = ReplicatedStorage:WaitForChild("Remotes")
 
 local Shop = {}
 
+local BUTTONS_SHARE = 0.42 -- of the row width, capped at BUTTONS_MAX px (Odds 40 %, action 60 %)
+local BUTTONS_MAX = 198
+
 local modal: Components.Modal? = nil
+local moneyLabel: TextLabel? = nil
 local isOpen = false
 local renderQueued = false
 
@@ -46,7 +50,8 @@ local function row(tier: Tiers.Tier, parent: Instance)
 	local frame = Instance.new("Frame")
 	frame.Name = tier.id
 	frame.LayoutOrder = tier.order
-	frame.Size = UDim2.new(1, 0, 0, Theme.sizes.shopRowHeight)
+	frame.Size = UDim2.new(1, 0, 0, Theme.sizes.shopRowHeight) -- minimum height; grows with wrapped text
+	frame.AutomaticSize = Enum.AutomaticSize.Y
 	frame.BackgroundColor3 = if owned then Theme.colors.section else Theme.colors.locked
 	frame.BorderSizePixel = 0
 	Components.corner(frame, Theme.sizes.smallCorner)
@@ -59,7 +64,8 @@ local function row(tier: Tiers.Tier, parent: Instance)
 	local info = Instance.new("Frame")
 	info.Name = "Info"
 	info.BackgroundTransparency = 1
-	info.Size = UDim2.fromScale(0.55, 1)
+	info.Size = UDim2.new(1 - BUTTONS_SHARE, -Theme.sizes.gap, 0, 0)
+	info.AutomaticSize = Enum.AutomaticSize.Y
 	info.Parent = frame
 	Components.list(info, 2)
 	Components.label("Name", tier.id .. (if selected then "  (rolling)" else ""), "heading", 1, info)
@@ -87,17 +93,24 @@ local function row(tier: Tiers.Tier, parent: Instance)
 	buttons.BackgroundTransparency = 1
 	buttons.AnchorPoint = Vector2.new(1, 0.5)
 	buttons.Position = UDim2.fromScale(1, 0.5)
-	buttons.Size = UDim2.new(0.45, 0, 0, Theme.sizes.touchTarget)
+	buttons.Size = UDim2.new(BUTTONS_SHARE, 0, 0, Theme.sizes.touchTarget)
+	local fit = Instance.new("UISizeConstraint")
+	fit.MaxSize = Vector2.new(BUTTONS_MAX, Theme.sizes.touchTarget)
+	fit.Parent = buttons
 	buttons.Parent = frame
+	local gap = Theme.sizes.gap // 2
 	local layout = Instance.new("UIListLayout")
 	layout.FillDirection = Enum.FillDirection.Horizontal
 	layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
-	layout.Padding = UDim.new(0, Theme.sizes.gap)
+	layout.Padding = UDim.new(0, gap)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = buttons
+	local oddsSize = UDim2.new(0.4, -gap / 2, 1, 0)
+	local actionSize = UDim2.new(0.6, -gap / 2, 1, 0)
 
-	local odds = Components.button("Odds", "Odds", Theme.colors.tile, UDim2.new(0, 80, 1, 0), buttons)
+	local odds = Components.button("Odds", "Odds", Theme.colors.tile, oddsSize, buttons)
 	odds.LayoutOrder = 1
+	Components.fitText(odds, Theme.textSize.button)
 	odds.Activated:Connect(function()
 		OddsPanel.open(tier.id)
 	end)
@@ -108,7 +121,7 @@ local function row(tier: Tiers.Tier, parent: Instance)
 			"Select",
 			if selected then "Selected" else "Select",
 			if selected then Theme.colors.off else Theme.colors.button,
-			UDim2.new(0, 110, 1, 0),
+			actionSize,
 			buttons
 		)
 		action.Activated:Connect(function()
@@ -122,17 +135,25 @@ local function row(tier: Tiers.Tier, parent: Instance)
 			"Buy",
 			"Buy",
 			if affordable then Theme.colors.good else Theme.colors.off,
-			UDim2.new(0, 110, 1, 0),
+			actionSize,
 			buttons
 		)
 		action.Activated:Connect(function()
 			remote("BuyTier"):FireServer(tier.id)
 		end)
 	else
-		action = Components.button("Locked", "Locked", Theme.colors.locked, UDim2.new(0, 110, 1, 0), buttons)
+		action = Components.button("Locked", "Locked", Theme.colors.locked, actionSize, buttons)
 		action.AutoButtonColor = false
 	end
 	action.LayoutOrder = 2
+	Components.fitText(action, Theme.textSize.button)
+end
+
+local function updateMoney()
+	local label = moneyLabel
+	if label then
+		label.Text = "You have " .. Components.money(State.money()) .. " coins. Each tier rolls only its own cards."
+	end
 end
 
 local function render()
@@ -142,13 +163,8 @@ local function render()
 		return
 	end
 	Components.clear(m.content)
-	Components.label(
-		"Money",
-		"You have " .. Components.money(State.money()) .. " coins. Each tier rolls only its own cards.",
-		"body",
-		0,
-		m.content
-	)
+	moneyLabel = Components.label("Money", "", "body", 0, m.content)
+	updateMoney()
 	for _, tier in Tiers.list do
 		row(tier, m.content)
 	end
@@ -173,6 +189,7 @@ function Shop.open()
 			if keys.unlockedTiers or keys.selectedTier then
 				Shop.refresh()
 			elseif keys.money then
+				updateMoney()
 				local tier = nextTier()
 				local can = tier ~= nil and State.money() >= tier.price
 				if can ~= couldAfford then
