@@ -1,6 +1,7 @@
 --!strict
 -- The save shape, its schema version and migrations.
--- RULE: every table key in the save must be a string (DataStore JSON). Plot slots are "1".."10".
+-- RULE: every table key in the save must be a string (DataStore JSON). Plot slots are "1".."12" (Game.PLOT_SLOTS).
+-- Pure (no require, no Roblox services) so tests/DataTemplate.spec.luau runs it under the plain luau CLI.
 
 local DataTemplate = {}
 
@@ -24,7 +25,7 @@ export type Save = {
 	stacks: { [string]: number },
 	cards: { [string]: Card }, -- by uid (string)
 	nextCardUid: number,
-	plot: { [string]: string }, -- slot ("1".."10") -> card uid
+	plot: { [string]: string }, -- slot ("1".."12") -> card uid
 	gradeRerolls: number,
 	gradeLuckLevel: number,
 	skills: { [string]: number }, -- skill id -> level
@@ -124,15 +125,58 @@ function DataTemplate.new(): Save
 	return save
 end
 
--- Fill keys missing from `target` with copies from `defaults` (recursively for tables that
--- exist in both). Map-like tables in the template are empty, so their saved entries are kept untouched.
-local function reconcile(target: { [any]: any }, defaults: { [any]: any })
+-- Where prepare reports repaired values. Roblox `warn` on the server, `print` under the plain luau CLI; tests may
+-- replace it to capture messages.
+DataTemplate.onWarning = ((warn :: any) or print) :: (message: string) -> ()
+
+local function deepCopy(value: any): any
+	if type(value) ~= "table" then
+		return value
+	end
+	local copy = {}
+	for key, inner in value do
+		copy[key] = deepCopy(inner)
+	end
+	return copy
+end
+
+-- Fill keys missing from `target` with copies from `defaults` (recursively for tables that exist in both), and
+-- replace a saved value whose type differs from the template default (a corrupt save) with that default.
+-- Map-like tables in the template are empty, so their saved entries are kept untouched.
+local function reconcile(target: { [any]: any }, defaults: { [any]: any }, path: string)
 	for key, value in defaults do
 		local current = target[key]
 		if current == nil then
-			target[key] = if type(value) == "table" then table.clone(value) else value
-		elseif type(value) == "table" and type(current) == "table" then
-			reconcile(current, value)
+			target[key] = deepCopy(value)
+		elseif type(current) ~= type(value) then
+			DataTemplate.onWarning(
+				string.format(
+					"[DataTemplate] %s%s was a %s, expected %s: reset to default",
+					path,
+					tostring(key),
+					type(current),
+					type(value)
+				)
+			)
+			target[key] = deepCopy(value)
+		elseif type(value) == "table" then
+			reconcile(current, value, path .. tostring(key) .. ".")
+		end
+	end
+end
+
+-- Drops timed boosts that are not { amount: number, expires: number } (LuckService reads both fields).
+local function cleanBoosts(boosts: { [any]: any })
+	for key, boost in boosts do
+		local valid = type(key) == "string"
+			and type(boost) == "table"
+			and type(boost.amount) == "number"
+			and boost.amount == boost.amount
+			and type(boost.expires) == "number"
+			and boost.expires == boost.expires
+		if not valid then
+			DataTemplate.onWarning(string.format("[DataTemplate] boosts.%s is malformed: dropped", tostring(key)))
+			boosts[key] = nil
 		end
 	end
 end
@@ -160,7 +204,8 @@ function DataTemplate.prepare(raw: any): (Save?, string?)
 		version += 1
 	end
 	raw.schemaVersion = DataTemplate.SCHEMA_VERSION
-	reconcile(raw, template())
+	reconcile(raw, template(), "")
+	cleanBoosts(raw.boosts)
 	return raw :: Save, nil
 end
 

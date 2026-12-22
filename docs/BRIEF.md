@@ -74,7 +74,7 @@ Hand-written config (from the sheet, already corrected):
 
 Rarities, lowest first: Common, Uncommon, Rare, Epic, Legendary, Mythic, Celestial, Cosmic, Exotic; Divine, Transcendent, Eternal, Omniversal are reserved (never roll at launch). Colours: 999999, 00FF00, 4A86E8, FF00FF, FFFF00, DD7E6B, D0E0E3, 8E7CC3, EA9999, FFE599, 741B47, 3D85C6, 000000.
 
-**Rebirths (REBIRTH).** Each: +10% money, +2% luck, stacking; max 15. Costs: 81.6K, 122K, 1.43M, 8.04M, 12M, 46.1M, 69.1M, 374M, 558M, 886M, 1.32B, 2.21B, 11.5B, 17.2B, 114B. Slot unlocks at rebirth 1,2,3,4,5,7,9,12,15 (slots 2..10).
+**Rebirths (REBIRTH).** Each: +10% money, +2% luck, stacking; max 15. Costs and slot unlocks: see `src/shared/Config/Generated/Rebirth.luau` (exported from the sheet; 3 base slots, up to 12 at rebirth 15).
 
 **Weather (WEATHER & MUTATION, EXCLUSIVE DOOMSDAY).**
 
