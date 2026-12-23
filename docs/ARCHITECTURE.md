@@ -29,13 +29,14 @@ src/shared  -> ReplicatedStorage.Shared
   Util/OddsFormat.luau                  (pure; no require; odds/luck text for the UI)
   Util/StoreFormat.luau                 (pure; no require; Robux store visibility, perk and price text)
 src/server  -> ServerScriptService.Server
-  Main.server.luau     start order: Remotes, DataService, GamePasses, WeatherService, LuckService, EconomyService, PlotService, RollService, PurchaseService, VipPerks, BattleService
+  Main.server.luau     start order: Remotes, DataService, GamePasses, WeatherService, LuckService, EconomyService, PlotService, RollService, PurchaseService, SkillService, LeaderboardService, VipPerks, BattleService
   Remotes.luau
   Services/
     DataTemplate.luau  DataService.luau
     CardCatalog.luau   InventoryService.luau  RollService.luau  LuckService.luau
     EconomyService.luau  WeatherService.luau  PlotService.luau
     GamePasses.luau    PurchaseService.luau  VipPerks.luau
+    SkillService.luau  LeaderboardService.luau  BattleService.luau  VillainService.luau
 src/client  -> StarterPlayer.StarterPlayerScripts.Client
   Main.client.luau     builds the screens, forwards remotes; debug keys R/T/B (Studio / DEV_USER_IDS only)
   State.luau           mirror of DataSync (no game state of its own) + Changed signal
@@ -399,7 +400,8 @@ OddsPanel.passPrompt(pass: { kind: "add" | "mult", value: number }): OddsFormat.
   weather the mutation chance per rarity (`RollMath.mutationChance(weather.mutationChance, rank,
   Weather.MUTATION_RANK_MULT)`).
 - Pass purchase prompts use `OddsFormat.passPrompt` ("Your luck: xA now -> xB with it" plus the top two rarities
-  before/after, both from `currentOdds`).
+  before/after). Each chance is `OddsFormat.overallOdds`: `currentOdds` of every tier the roll can land on x its landing
+  chance, summed per rarity, so it equals the panel's rows for that rarity added up.
 - Robux store (`UI/Store.luau`): items with id 0 are hidden (all hidden -> "Store coming soon"); prices come only from
   `GetProductInfo` (InfoType.GamePass / InfoType.Product, pcall + one retry, cached per session; failures retry on
   the next open). Luck passes show `OddsPanel.passPrompt`. Rolls products (paid random items) show an Odds button,

@@ -298,6 +298,27 @@ local function topRanks(odds: { Odds }, count: number): { Odds }
 	return out
 end
 
+-- Overall chance per roll of each rarity of the rolled tier (`landing[1]`, own tier first as in Tiers.landing): the
+-- sum of landing chance x rarity chance over every tier the roll can land on. Rows keep the rolled tier's rank order.
+-- Rarities only a lower tier has are left out, so the rows need not sum to 1.
+function OddsFormat.overallOdds(
+	landing: { { tier: TierLike, p: number } },
+	luck: number,
+	currentOdds: CurrentOdds
+): { Odds }
+	local total: { [string]: number } = {}
+	for _, entry in landing do
+		for _, row in currentOdds(entry.tier, luck) do
+			total[row.rarity] = (total[row.rarity] or 0) + entry.p * row.p
+		end
+	end
+	local out: { Odds } = {}
+	for i, row in currentOdds(landing[1].tier, luck) do
+		out[i] = { rarity = row.rarity, rank = row.rank, p = total[row.rarity] }
+	end
+	return out
+end
+
 -- "Your luck: xA now -> xB with it" plus the top two rarities' odds before and after the pass.
 -- `currentOdds` is RollMath.currentOdds (a parameter so this stays testable without Roblox).
 function OddsFormat.passPrompt(

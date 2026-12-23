@@ -13,5 +13,7 @@ local active = RunService:IsStudio() or table.find(TEST_PLACE_IDS, game.PlaceId)
 return table.freeze({
 	active = active,
 	incomeMultiplier = 1, -- online and offline income x this
-	startSlots = 1, -- plot slots before any rebirth (the real game starts with Rebirths.BASE_SLOTS)
+	-- Minimum plot slots while testing. Only has an effect above the player's real count (Rebirths.BASE_SLOTS and up),
+	-- so 1 = off. To go lower, or change it mid-session, use the /slots dev command.
+	startSlots = 1,
 })

@@ -31,6 +31,7 @@ local WeatherService = require(Services:WaitForChild("WeatherService"))
 local VillainService = require(Services:WaitForChild("VillainService"))
 local Smoke = require(script.Parent:WaitForChild("Smoke"))
 local TestOverrides = require(script.Parent:WaitForChild("TestOverrides"))
+local Game = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.Game)
 local Tiers = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared").Config.Tiers)
 
 -- Accepts a Player, a player name, or nothing (= the first player, handy in solo Play).
@@ -153,7 +154,7 @@ end
 -- Plot slot override (Playtest; Studio only). nil = back to the normal count.
 function Dev.slots(n: number?, who: (Player | string)?)
 	local player = resolvePlayer(who)
-	InventoryService._devSlots[player] = if n then math.clamp(math.floor(n), 0, 10) else nil
+	InventoryService._devSlots[player] = if n then math.clamp(math.floor(n), 0, Game.PLOT_SLOTS) else nil
 	InventoryService.PlotChanged:Fire(player)
 	print(string.format("[Dev] %s slots -> %s", player.Name, tostring(n)))
 end

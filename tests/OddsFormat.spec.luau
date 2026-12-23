@@ -259,6 +259,24 @@ test("passPrompt: add pass adds to the additive sum", function()
 	eq(prompt.rarityLines[1], "Mythic 1.5% -> 2.5%")
 end)
 
+test("overallOdds: adds a rarity's chance over every landed tier", function()
+	-- Mythic is the top rarity of TIER (luck / 100) and second in LOWER (luck / 50); Rare is not in TIER's top two.
+	local lower: OddsFormat.TierLike = { rarities = { "Junk", "Mythic", "Epic" }, baseWeights = { 1, 1, 1 } }
+	local rows = OddsFormat.overallOdds({ { tier = TIER, p = 0.6 }, { tier = lower, p = 0.4 } }, 2, stubOdds)
+	eq(#rows, 4) -- the rolled tier's rarities only, no Junk
+	eq(rows[4].rarity, "Mythic")
+	eq(rows[4].rank, 3)
+	near(rows[4].p, 0.6 * 0.02 + 0.4 * 0.04, 1e-12, "Mythic")
+	near(rows[3].p, 0.6 * 0.04 + 0.4 * 0.02, 1e-12, "Epic")
+end)
+
+test("overallOdds: one landing tier = currentOdds", function()
+	local rows = OddsFormat.overallOdds({ { tier = TIER, p = 1 } }, 2, stubOdds)
+	for i, row in stubOdds(TIER, 2) do
+		near(rows[i].p, row.p, 1e-12, row.rarity)
+	end
+end)
+
 test("passPrompt: does not mutate the caller's sources", function()
 	local sources: { OddsFormat.LuckSource } = { { source = "tier", kind = "mult", value = 1 } }
 	OddsFormat.passPrompt(sources, { kind = "mult", value = 3 }, TIER, stubOdds)

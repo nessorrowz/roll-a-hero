@@ -555,15 +555,11 @@ function OddsPanel.passPrompt(pass: { kind: "add" | "mult", value: number }): Od
 	if not sources then
 		return nil
 	end
-	-- Overall chances: the selected tier's rarities only drop when the roll lands on that tier.
+	-- Overall chances: a rarity can also drop when the roll lands on a lower tier, so add up every landing.
 	local tier = selectedTier()
-	local own = Tiers.landing(tier.id)[1].p
-	local function overallOdds(t: OddsFormat.TierLike, luck: number): { OddsFormat.Odds }
-		local rows = RollMath.currentOdds(t, luck)
-		for _, row in rows do
-			row.p *= own
-		end
-		return rows
+	local landing = Tiers.landing(tier.id)
+	local function overallOdds(_: OddsFormat.TierLike, luck: number): { OddsFormat.Odds }
+		return OddsFormat.overallOdds(landing, luck, RollMath.currentOdds)
 	end
 	return OddsFormat.passPrompt(sources, pass, tier, overallOdds)
 end

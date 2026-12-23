@@ -32,7 +32,7 @@ local current: Weather.Weather? = nil
 local endsAt: number? = nil -- os.time() when the current weather ends
 -- Manual override: weather id ("" = clear sky) until os.time() reaches `untilTime`.
 local manual: { id: string, untilTime: number }? = nil
-local warned: { [number]: true } = {} -- Doomsday startsAt -> warning sent
+local warnedStartsAt: number? = nil -- startsAt of the last Doomsday whose warning was sent
 
 function WeatherService.active(): Weather.Weather?
 	return current
@@ -75,8 +75,8 @@ local function tick()
 	end
 
 	local pending = WeatherSchedule.pendingDoomsday(GeneratedWeather, now, Weather.ENABLED)
-	if pending and not warned[pending.startsAt] then
-		warned[pending.startsAt] = true
+	if pending and pending.startsAt ~= warnedStartsAt then
+		warnedStartsAt = pending.startsAt
 		local minutes = math.max(1, math.ceil((pending.startsAt - now) / 60))
 		Remotes.event("Notify")
 			:FireAllClients(string.format("Doomsday begins in %d minute%s!", minutes, if minutes == 1 then "" else "s"))
