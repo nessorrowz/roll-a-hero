@@ -20,6 +20,12 @@ function MoneyFormat.abbreviate(n: number): string
 		return tostring(math.floor(n))
 	end
 	local a = math.abs(n)
+	-- Rounding to 3 significant figures can reach 1000 (999,999 would read "1000K"): carry to the next unit.
+	if a >= 100 and math.floor(a + 0.5) >= 1000 and i < #UNITS then
+		n /= 1000
+		i += 1
+		a /= 1000
+	end
 	return string.format(if a >= 100 then "%.0f%s" elseif a >= 10 then "%.1f%s" else "%.2f%s", n, UNITS[i])
 end
 
